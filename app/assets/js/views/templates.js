@@ -74,9 +74,9 @@ export default {
               <div id="warn"></div>
             </div>
             <div class="stack tight">
-              <div class="row" style="justify-content:space-between"><span class="sec">Preview</span>
-                <span class="row" style="gap:8px">
-                  ${config.mailboxes.length > 1 ? html`<select class="input sm" id="prev-mb" aria-label="Preview from mailbox" style="height:32px;max-width:220px">${config.mailboxes.map((m) => html`<option value="${m.id}" ${m.id === previewBox()?.id ? 'selected' : ''}>From ${m.email}</option>`)}</select>` : ''}
+              <div class="row prev-head"><span class="sec">Preview</span>
+                <span class="row">
+                  ${config.mailboxes.length > 1 ? html`<select class="input sm" id="prev-mb" aria-label="Preview from mailbox" style="height:32px">${config.mailboxes.map((m) => html`<option value="${m.id}" ${m.id === previewBox()?.id ? 'selected' : ''}>From ${m.email}</option>`)}</select>` : ''}
                   ${config.contacts.length > 1 ? html`<button class="btn ghost sm" id="next-c">Another contact</button>` : ''}</span></div>
               <div class="preview" id="prev">${previewHTML(tpl)}</div>
               <div class="muted" style="font-size:12px">Used in ${usedIn(tpl.id).map((s) => s.name).join(', ') || 'no sequences yet'}</div>
