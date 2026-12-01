@@ -9,7 +9,7 @@ const getView = () => { try { return localStorage.getItem(VIEW_KEY) || 'flow'; }
 const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* blocked */ } };
 
 function blankSequence() {
-  const t = state.config.templates;
+  const t = state.config.templates.filter((x) => !x.hidden);
   return {
     id: newId(), name: 'New sequence', status: 'paused', mailboxIds: state.config.mailboxes.slice(0, 1).map((m) => m.id), createdAt: new Date().toISOString(),
     first: { variants: [{ templateId: t[0]?.id || '', weight: 100 }] },
@@ -61,7 +61,7 @@ function variantsBlock(seq, stepKey, step) {
       <span class="letter" title="${i === lead ? 'Leading variant' : ''}">${LETTERS[i]}</span>
       <select class="input sm" data-k="${stepKey}" data-v="${i}" data-f="templateId" aria-label="Template for variant ${LETTERS[i]}">
         <option value="">Choose a template</option>
-        ${config.templates.map((t) => html`<option value="${t.id}" ${t.id === v.templateId ? 'selected' : ''}>${t.name}</option>`)}
+        ${config.templates.filter((t) => !t.hidden || t.id === v.templateId).map((t) => html`<option value="${t.id}" ${t.id === v.templateId ? 'selected' : ''}>${t.name}</option>`)}
         <option value="__new">New template</option>
       </select>
       ${step.variants.length > 1

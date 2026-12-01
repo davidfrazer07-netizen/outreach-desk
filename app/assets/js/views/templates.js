@@ -5,6 +5,7 @@ import { templateStats } from '../core/stats.js';
 import { aiWrite, aiEdit } from './template-ai.js';
 
 let previewContact = 0;
+let showHidden = false; // list hidden templates too, to unhide them
 let previewMailbox = ''; // mailbox id the preview sends from; the first mailbox until one is picked
 const previewBox = () => state.config.mailboxes.find((m) => m.id === previewMailbox) || state.config.mailboxes[0];
 const ACCEPT = '.pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp';
@@ -40,7 +41,10 @@ export default {
   rerenderOn: ['activity'],
   render(root, { param }) {
     const { config, activity } = state;
-    const tpl = config.templates.find((t) => t.id === param) || (!param && config.templates[0]) || null;
+    const tpl = config.templates.find((t) => t.id === param) || (!param && (config.templates.find((t) => !t.hidden) || config.templates[0])) || null;
+    const hiddenCount = config.templates.filter((t) => t.hidden).length;
+    if (!hiddenCount) showHidden = false;
+    const listed = config.templates.filter((t) => showHidden || !t.hidden || t === tpl);
 
     root.innerHTML = html`
       <div class="page-head"><div><h1>Templates</h1><div class="sub">Write once, reuse across sequences. Put two templates on one step to A/B test them</div></div>
@@ -48,14 +52,15 @@ export default {
       ${config.templates.length === 0 ? html`<div class="card empty"><h3>No templates yet</h3><p>Use merge tags like {{first_name}} and {{company}}. Add a fallback with a pipe: {{first_name|there}}</p>
         <button class="btn primary" id="new2">${icon('plus')}New template</button></div>` : html`
       <div class="split">
-        <section class="card"><div class="list-pick">${config.templates.map((t) => {
+        <section class="card"><div class="list-pick">${listed.map((t) => {
           const s = templateStats(activity, t.id);
-          return html`<button data-id="${t.id}" aria-current="${t.id === tpl?.id}"><span class="t">${t.name}</span>
+          return html`<button data-id="${t.id}" aria-current="${t.id === tpl?.id}" class="${t.hidden ? 'is-hidden' : ''}"><span class="t">${t.name}${t.hidden ? html` <span class="muted">· Hidden</span>` : ''}</span>
             <span class="m">${s.sent ? `${fmt(s.sent)} sent · ${pct(s.opened, s.sent)} open · ${pct(s.replied, s.sent)} reply` : 'Not sent yet'}</span></button>`;
-        })}</div></section>
+        })}
+          ${hiddenCount ? html`<button class="btn ghost sm muted show-hidden" id="show-hidden" aria-pressed="${showHidden}">${icon(showHidden ? 'eyeOff' : 'eye')}${showHidden ? 'Hide hidden templates' : `${hiddenCount} hidden`}</button>` : ''}</div></section>
         ${tpl ? html`<section class="card">
           <div class="card-head"><input class="input" id="tname" value="${tpl.name}" aria-label="Template name" style="font-weight:500;border-color:transparent;padding:0 8px;margin-left:-8px;flex:1;background:transparent">
-            <div class="right"><button class="btn sm" id="ai-write">${icon('pen')}Write with AI</button><button class="btn sm" id="ai-edit">${icon('pen')}Edit with AI</button><button class="btn sm" id="dup">${icon('copy')}Duplicate</button><button class="btn ghost sm icon danger" id="del" aria-label="Delete template">${icon('trash')}</button></div></div>
+            <div class="right"><button class="btn sm" id="ai-write">${icon('pen')}Write with AI</button><button class="btn sm" id="ai-edit">${icon('pen')}Edit with AI</button><button class="btn sm" id="dup">${icon('copy')}Duplicate</button><button class="btn ghost sm icon" id="hide" title="${tpl.hidden ? 'Unhide template' : 'Hide template'}" aria-label="${tpl.hidden ? 'Unhide' : 'Hide'} template">${icon(tpl.hidden ? 'eye' : 'eyeOff')}</button><button class="btn ghost sm icon danger" id="del" aria-label="Delete template">${icon('trash')}</button></div></div>
           <div class="card-pad grid-2" style="align-items:start">
             <div class="stack">
               <label class="field"><span>Subject</span><input class="input" id="subj" value="${tpl.subject}" placeholder="Leave blank on follow-ups to reply in the same thread"></label>
@@ -86,6 +91,7 @@ export default {
     };
     $('#new', root)?.addEventListener('click', () => create());
     $('#new2', root)?.addEventListener('click', () => create());
+    $('#show-hidden', root)?.addEventListener('click', () => { showHidden = !showHidden; this.render(root, { param: tpl?.id }); });
     $$('[data-id]', root).forEach((b) => b.addEventListener('click', () => { location.hash = `#/templates/${b.dataset.id}`; }));
     if (!tpl) return;
 
@@ -112,6 +118,16 @@ export default {
     $('#next-c', root)?.addEventListener('click', () => { previewContact++; refresh(); });
     $('#prev-mb', root)?.addEventListener('change', (e) => { previewMailbox = e.target.value; refresh(); });
     $('#dup', root).addEventListener('click', () => create(tpl));
+    $('#hide', root).addEventListener('click', () => {
+      const hide = !tpl.hidden;
+      update(() => { if (hide) tpl.hidden = true; else delete tpl.hidden; }, { silent: true });
+      if (hide) {
+        const next = state.config.templates.find((t) => !t.hidden);
+        toast(`${tpl.name} hidden${usedIn(tpl.id).length ? '. Sequences using it keep sending it' : ''}`);
+        location.hash = next ? `#/templates/${next.id}` : '#/templates';
+        if (!next) this.render(root, { param: tpl.id });
+      } else { toast(`${tpl.name} is back in the list`); this.render(root, { param: tpl.id }); }
+    });
     const sender = previewBox()?.fromName || '';
     const apply = (d) => {
       if (!d) return;

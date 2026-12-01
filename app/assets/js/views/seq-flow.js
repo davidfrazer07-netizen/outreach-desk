@@ -79,7 +79,7 @@ export function flowChart(seq, contacts) {
 }
 
 export function templatePalette() {
-  const tpls = state.config.templates;
+  const tpls = state.config.templates.filter((t) => !t.hidden);
   return html`<section class="card"><div class="card-head"><h2>Templates</h2></div><div class="card-pad stack tight">
     <p class="muted" style="margin:0 0 4px;font-size:12px">Drag one onto a step to swap it, onto “Drop here to A/B test” to add a variant, or into a gap to add a step</p>
     ${tpls.length ? tpls.map((t) => html`<div class="fc-tpl" draggable="true" data-tpl="${t.id}">${icon('grip')}<span>${t.name}</span></div>`)

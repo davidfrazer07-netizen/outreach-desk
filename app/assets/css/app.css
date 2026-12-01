@@ -368,3 +368,8 @@ dialog[open] { animation: rise 220ms var(--ease); }
 .att svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
 .att .muted { font-size: 12px; }
 #att-add.busy { opacity: .6; pointer-events: none; }
+
+/* Hidden templates */
+.list-pick button.is-hidden .t, .list-pick button.is-hidden .m { opacity: .55; }
+.list-pick .show-hidden { flex-direction: row; align-items: center; gap: 8px; padding: 0 12px; height: 32px; margin-top: 4px; color: var(--muted); }
+.list-pick .show-hidden svg { width: 16px; height: 16px; }
