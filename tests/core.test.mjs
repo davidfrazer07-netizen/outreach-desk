@@ -137,3 +137,25 @@ test('recordSend counts toward the limit; suppressed contacts are skipped', () =
   act.suppressed['c9@y.com'] = 'unsubscribed';
   assert.ok(!planRun(config, act, now + DAY).some((p) => p.contact.email === 'c9@y.com'));
 });
+
+test('withoutHidden removes a hidden sequence from totals, events, replies and contacts', async () => {
+  const { withoutHidden } = await import('../app/assets/js/core/stats.js');
+  const config = emptyConfig();
+  config.settings.timezone = 'UTC';
+  config.sequences = [{ id: 'a' }, { id: 'b', hideOnOverview: true }];
+  config.contacts = [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }];
+  config.enrollments = [{ id: 'e1', contactId: 'c1', sequenceId: 'a' }, { id: 'e2', contactId: 'c2', sequenceId: 'b' }, { id: 'e3', contactId: 'c1', sequenceId: 'b' }];
+  const act = emptyActivity();
+  const at = '2026-11-16T10:00:00.000Z';
+  act.daily['2026-11-16'] = { sent: 3, opened: 2, replied: 1, bounced: 0 };
+  for (const id of ['e1', 'e2', 'e3']) act.progress[id] = { ...newProgress(), sent: 1, messages: [{ at, openedAt: id === 'e3' ? null : at }] };
+  Object.assign(act.progress.e2, { replied: true, repliedAt: at });
+  act.events = [{ t: at, type: 'opened', enrollmentId: 'e1' }, { t: at, type: 'opened', enrollmentId: 'e2' }, { t: at, type: 'replied', enrollmentId: 'e2' }];
+  act.replies = [{ id: 'r', enrollmentId: 'e2' }];
+  const v = withoutHidden(config, act);
+  assert.deepEqual(v.activity.daily['2026-11-16'], { sent: 1, opened: 1, replied: 0, bounced: 0 });
+  assert.equal(v.activity.events.length, 1);
+  assert.equal(v.activity.replies.length, 0);
+  assert.deepEqual(v.config.contacts.map((c) => c.id), ['c1', 'c3']); // c1 is still in a shown sequence
+  assert.equal(act.daily['2026-11-16'].sent, 3); // the original is untouched
+});

@@ -1,6 +1,6 @@
 import { html, icon, $, fmt, pct, ago, fullName } from '../ui.js';
 import { state, update } from '../store.js';
-import { series, totals, previousTotals, sequenceStats, mailboxToday } from '../core/stats.js';
+import { series, totals, previousTotals, sequenceStats, mailboxToday, withoutHidden } from '../core/stats.js';
 import { zoned } from '../core/schedule.js';
 import { COUNTRIES, homeCountry, reachByCountry } from '../core/geo.js';
 import { mountGlobe } from './globe.js';
@@ -95,7 +95,10 @@ function feedItem(ev, cfg) {
 export default {
   rerenderOn: ['activity', 'config'],
   render(root) {
-    const { config, activity } = state;
+    // Everything on this page leaves out sequences hidden from the Overview, except the
+    // Sequences card (which lists them so they can be unhidden) and each mailbox's real usage.
+    const all = state;
+    const { config, activity } = withoutHidden(all.config, all.activity);
     const tz = config.settings.timezone || 'UTC';
     const rows = series(activity, range, tz);
     const t = totals(rows);
@@ -112,9 +115,9 @@ export default {
     const home = homeCountry(tz);
     const reach = reachByCountry(config, activity, home);
 
-    const hiddenCount = config.sequences.filter((x) => x.hideOnOverview).length;
+    const hiddenCount = all.config.sequences.filter((x) => x.hideOnOverview).length;
     if (!hiddenCount) showHidden = false;
-    const shownSeqs = config.sequences.filter((x) => showHidden || !x.hideOnOverview);
+    const shownSeqs = all.config.sequences.filter((x) => showHidden || !x.hideOnOverview);
     root.innerHTML = html`
       <div class="page-head">
         <div><h1>${monthTitle}</h1><div class="sub">Last ${range} days, ${tz.replace('_', ' ')} time</div></div>
@@ -141,9 +144,9 @@ export default {
           <div class="card-head"><h2>Mailboxes today</h2><a class="right btn ghost sm" href="#/mailboxes">Manage</a></div>
           <div class="box-list">
             ${config.mailboxes.length ? config.mailboxes.map((m) => {
-              const used = mailboxToday(activity, m, today);
+              const used = mailboxToday(all.activity, m, today);
               const lim = m.dailyLimit || 0;
-              const st = activity.mailboxStatus[m.id];
+              const st = all.activity.mailboxStatus[m.id];
               return html`<div class="box-row">
                 <div class="top"><span class="tag"><span class="dot ${st?.ok === false ? 'err' : st?.ok ? 'ok' : ''}"></span>${m.email}</span><span class="mono muted">${used} of ${lim}</span></div>
                 ${lim <= 40 ? html`<div class="allow" aria-label="${used} of ${lim} sent today">${Array.from({ length: lim }, (_, i) => html`<i class="${i < used ? 'used' : ''}"></i>`)}</div>`
@@ -162,7 +165,7 @@ export default {
           ${shownSeqs.length ? html`<div class="table-wrap"><table class="table">
             <thead><tr><th>Name</th><th>Status</th><th class="num">Contacts</th><th class="num">Sent</th><th class="num">Opened</th><th class="num">Replied</th><th class="hide-col"><span class="sr">Show on Overview</span></th></tr></thead>
             <tbody>${shownSeqs.map((s) => {
-              const st = sequenceStats(s, config, activity);
+              const st = sequenceStats(s, all.config, all.activity);
               return html`<tr class="link ${s.hideOnOverview ? 'is-hidden' : ''}" data-href="#/sequences/${s.id}"><td>${s.name}</td>
                 <td><span class="tag"><span class="dot ${s.status === 'active' ? 'ok' : ''}"></span>${s.status === 'active' ? 'Active' : s.status === 'paused' ? 'Paused' : 'Draft'}</span></td>
                 <td class="num">${fmt(st.contacts)}</td><td class="num">${fmt(st.sent)}</td>

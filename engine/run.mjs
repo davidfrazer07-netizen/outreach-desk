@@ -98,7 +98,7 @@ async function main() {
         const lm = lastMessage(f.enrollmentId);
         if (f.kind === 'bounce') {
           if (p.bounced) continue;
-          p.bounced = true; p.done = true;
+          p.bounced = true; p.done = true; p.bouncedAt = now.toISOString();
           bump(activity, today, 'bounced');
           suppress(f.enrollmentId, 'bounced', now.toISOString());
           continue;

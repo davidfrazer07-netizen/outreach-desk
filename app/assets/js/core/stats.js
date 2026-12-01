@@ -80,3 +80,46 @@ export function mailboxToday(activity, mailbox, today) {
   const d = activity.mailboxDaily[mailbox.id];
   return d && d.date === today ? d.sent : 0;
 }
+
+/**
+ * The Overview's view of the data with sequences marked hideOnOverview taken out: their
+ * enrollments, contacts only they reach, events, replies, and their share of the daily totals.
+ * Daily totals are stored for all sequences together, so the hidden share is rebuilt from the
+ * timestamps on each contact's sends, opens and reply, then subtracted.
+ */
+export function withoutHidden(config, activity) {
+  const hidden = new Set(config.sequences.filter((s) => s.hideOnOverview).map((s) => s.id));
+  if (!hidden.size) return { config, activity };
+  const tz = config.settings.timezone || 'UTC';
+  const hiddenE = new Set(config.enrollments.filter((e) => hidden.has(e.sequenceId)).map((e) => e.id));
+  const enrollments = config.enrollments.filter((e) => !hiddenE.has(e.id));
+  const shown = new Set(enrollments.map((e) => e.contactId));
+  const onlyHidden = new Set(config.enrollments.filter((e) => hiddenE.has(e.id) && !shown.has(e.contactId)).map((e) => e.contactId));
+
+  const daily = {};
+  for (const [d, v] of Object.entries(activity.daily || {})) daily[d] = { sent: 0, opened: 0, replied: 0, bounced: 0, ...v };
+  const take = (iso, field) => {
+    const d = daily[zoned(new Date(iso), tz).date];
+    if (d) d[field] = Math.max(0, d[field] - 1);
+  };
+  // Each send keeps its own time, open time and reply time, so the hidden share is exact.
+  // Bounces only carry a time from now on; older ones come from the event log.
+  const evBounce = new Map((activity.events || []).filter((ev) => ev.type === 'bounced').map((ev) => [ev.enrollmentId, ev.t]));
+  for (const id of hiddenE) {
+    const p = activity.progress[id];
+    if (!p) continue;
+    for (const m of p.messages || []) { take(m.at, 'sent'); if (m.openedAt) take(m.openedAt, 'opened'); }
+    if (p.replied && p.repliedAt) take(p.repliedAt, 'replied');
+    const bAt = p.bouncedAt || evBounce.get(id);
+    if (p.bounced && bAt) take(bAt, 'bounced');
+  }
+  return {
+    config: { ...config, enrollments, contacts: config.contacts.filter((c) => !onlyHidden.has(c.id)) },
+    activity: {
+      ...activity,
+      daily,
+      events: (activity.events || []).filter((ev) => !hiddenE.has(ev.enrollmentId)),
+      replies: (activity.replies || []).filter((r) => !hiddenE.has(r.enrollmentId)),
+    },
+  };
+}
