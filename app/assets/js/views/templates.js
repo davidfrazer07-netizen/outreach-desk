@@ -1,10 +1,20 @@
 import { html, icon, $, $$, fmt, pct, toast, confirmDialog, fullName } from '../ui.js';
-import { state, update, newId } from '../store.js';
+import { state, update, newId, uploadAttachment, deleteAttachment } from '../store.js';
 import { TAGS, render as merge, unknownTags } from '../core/merge.js';
 import { templateStats } from '../core/stats.js';
 import { aiWrite, aiEdit } from './template-ai.js';
 
 let previewContact = 0;
+const ACCEPT = '.pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp';
+const MAX_FILE = 5 * 1024 * 1024;
+const MAX_TOTAL = 10 * 1024 * 1024;
+const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** Delete stored files no template points to any more. */
+function dropUnused(ids) {
+  const used = new Set(state.config.templates.flatMap((t) => (t.attachments || []).map((a) => a.id)));
+  for (const id of ids) if (!used.has(id)) deleteAttachment(id).catch(() => {});
+}
 
 function usedIn(id) {
   return state.config.sequences.filter((s) => [s.first, ...s.opened, ...s.notOpened].some((st) => st.variants.some((v) => v.templateId === id)));
@@ -20,7 +30,8 @@ function previewHTML(t) {
   return html`<div class="meta"><span class="muted">From</span><span>${mb ? `${mb.fromName || ''} <${mb.email}>` : 'Your mailbox'}</span>
     <span class="muted">To</span><span>${fullName(c)} &lt;${c.email}&gt;</span>
     <span class="muted">Subject</span><span>${subject || html`<span class="muted">Re: the previous email’s subject (same thread)</span>`}</span></div>
-    <div class="body">${body}</div>`;
+    <div class="body">${body}</div>
+    ${(t.attachments || []).length ? html`<div class="att-list">${t.attachments.map((a) => html`<span class="att">${icon('file')}${a.name}<span class="muted">${size(a.size)}</span></span>`)}</div>` : ''}`;
 }
 
 export default {
@@ -47,6 +58,10 @@ export default {
             <div class="stack">
               <label class="field"><span>Subject</span><input class="input" id="subj" value="${tpl.subject}" placeholder="Leave blank on follow-ups to reply in the same thread"></label>
               <label class="field"><span>Body</span><textarea class="input" id="body" rows="14">${tpl.body}</textarea></label>
+              <div class="field"><span>Attachments</span>
+                <div class="att-list">${(tpl.attachments || []).map((a) => html`<span class="att">${icon('file')}${a.name}<span class="muted">${size(a.size)}</span><button class="btn ghost icon sm" data-rm-att="${a.id}" aria-label="Remove ${a.name}">${icon('x')}</button></span>`)}
+                  <label class="btn sm" id="att-add" style="cursor:pointer">${icon('plus')}Add PDF or image<input type="file" id="att-file" accept="${ACCEPT}" multiple hidden></label></div>
+                <span class="hint">Up to 5 MB a file and 10 MB in all. Attachments on a first cold email often land in spam, so they work best on follow-ups</span></div>
               <div class="field"><span>Insert</span><div class="chips">${TAGS.map(([t]) => html`<button class="chip" data-tag="${t}">{{${t}}}</button>`)}</div>
                 <span class="hint">Fallback after a pipe, like {{first_name|there}}. Your mailbox signature and the unsubscribe line are added when sending</span></div>
               <div id="warn"></div>
@@ -61,7 +76,7 @@ export default {
       </div>`}`.s;
 
     const create = (base) => {
-      const t = { id: newId(), name: base ? `${base.name} (B)` : 'New template', subject: base?.subject || '', body: base?.body || 'Hi {{first_name}},\n\n' };
+      const t = { id: newId(), name: base ? `${base.name} (B)` : 'New template', subject: base?.subject || '', body: base?.body || 'Hi {{first_name}},\n\n', attachments: [...(base?.attachments || [])] };
       update((cfg) => cfg.templates.push(t), { silent: true });
       location.hash = `#/templates/${t.id}`;
     };
@@ -103,7 +118,7 @@ export default {
     $('#ai-edit', root).addEventListener('click', async () => {
       const d = await aiEdit(tpl, usedIn(tpl.id).map((s) => s.name));
       if (!d?.asNew) { apply(d); return; }
-      const t = { id: newId(), name: `${tpl.name} (B)`.slice(0, 80), subject: d.subject, body: d.body };
+      const t = { id: newId(), name: `${tpl.name} (B)`.slice(0, 80), subject: d.subject, body: d.body, attachments: [...(tpl.attachments || [])] };
       update((cfg) => {
         cfg.templates.push(t);
         for (const seq of cfg.sequences) {
@@ -121,9 +136,35 @@ export default {
       if (seqs.length) { toast(`Used in ${seqs.map((s) => s.name).join(', ')}. Swap it out there first`); return; }
       if (!(await confirmDialog(`Delete ${tpl.name}`, 'This can’t be undone.'))) return;
       update((cfg) => { cfg.templates = cfg.templates.filter((t) => t !== tpl); }, { silent: true });
+      dropUnused((tpl.attachments || []).map((a) => a.id));
       location.hash = '#/templates';
       this.render(root, {});
     });
+    $('#att-file', root).addEventListener('change', async (e) => {
+      const picked = [...e.target.files];
+      e.target.value = '';
+      const ok = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
+      let total = (tpl.attachments || []).reduce((n, a) => n + a.size, 0);
+      $('#att-add', root).classList.add('busy');
+      for (const f of picked) {
+        if (!ok.test(f.type)) { toast(`${f.name}: only PDF, PNG, JPG, GIF or WebP`); continue; }
+        if (f.size > MAX_FILE) { toast(`${f.name} is ${size(f.size)}. Keep each file under 5 MB`); continue; }
+        if (total + f.size > MAX_TOTAL) { toast(`${f.name} would take this template over 10 MB`); continue; }
+        try {
+          const meta = await uploadAttachment(f);
+          total += f.size;
+          update(() => { (tpl.attachments ||= []).push(meta); }, { silent: true });
+          toast(`${f.name} attached`);
+        } catch (err) { toast(`Couldn’t upload ${f.name}: ${err.message}`); }
+      }
+      this.render(root, { param: tpl.id });
+    });
+    $$('[data-rm-att]', root).forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.rmAtt;
+      update(() => { tpl.attachments = (tpl.attachments || []).filter((a) => a.id !== id); }, { silent: true });
+      dropUnused([id]);
+      this.render(root, { param: tpl.id });
+    }));
     refresh();
   },
 };

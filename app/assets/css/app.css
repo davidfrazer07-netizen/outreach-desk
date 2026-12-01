@@ -359,3 +359,12 @@ dialog[open] { animation: rise 220ms var(--ease); }
   .search { flex: 1; }
   .chart svg { height: 220px; }
 }
+
+/* Template attachments */
+.att-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.preview .att-list { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.att { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; max-width: 100%; }
+.preview .att { padding-right: 10px; }
+.att svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.att .muted { font-size: 12px; }
+#att-add.busy { opacity: .6; pointer-events: none; }

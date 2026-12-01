@@ -1,5 +1,5 @@
 // App state + GitHub sync. Config is written by the dashboard, activity by the engine.
-import { encryptJSON, decryptJSON, randomId } from './core/crypto.js';
+import { encryptJSON, decryptJSON, randomId, b64 } from './core/crypto.js';
 import { emptyActivity, emptyConfig } from './core/schedule.js';
 import { dialog } from './ui.js';
 
@@ -250,6 +250,25 @@ export async function setSecret(name, value) {
   await gh(`/actions/secrets/${name}`, { method: 'PUT', body: { encrypted_value: sodium.to_base64(sealed, sodium.base64_variants.ORIGINAL), key_id: key.key_id } });
   state.secrets.add(name);
   emit('secrets');
+}
+
+/** Encrypt a file and store it as data/files/<id>.enc.json for the engine to attach. Returns its metadata. */
+export async function uploadAttachment(file) {
+  const meta = { id: randomId(8), name: file.name.slice(0, 120), type: file.type || 'application/octet-stream', size: file.size };
+  if (state.mode !== 'github') return meta; // sample data: nothing is saved
+  const data = b64.toB64(new Uint8Array(await file.arrayBuffer()));
+  const box = await encryptJSON({ name: meta.name, type: meta.type, data }, state.conn.passphrase);
+  await gh(`/contents/data/files/${meta.id}.enc.json`, { method: 'PUT', body: { message: `Add attachment ${meta.id}`, content: btoa(JSON.stringify(box)), branch: 'main' } });
+  return meta;
+}
+
+/** Remove a stored attachment file. Missing files are fine. */
+export async function deleteAttachment(id) {
+  if (state.mode !== 'github') return;
+  const path = `/contents/data/files/${id}.enc.json`;
+  const r = await gh(`${path}?ref=main&t=${Date.now()}`);
+  if (r.status === 404) return;
+  await gh(path, { method: 'DELETE', body: { message: `Remove attachment ${id}`, sha: r.data.sha, branch: 'main' } });
 }
 
 export const newId = () => randomId(6);

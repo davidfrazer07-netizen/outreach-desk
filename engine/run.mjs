@@ -128,6 +128,20 @@ async function main() {
 
   // 3. Send
   const templates = new Map(config.templates.map((t) => [t.id, t]));
+  // Template attachments live encrypted in data/files/<id>.enc.json. Load each once per run.
+  const files = new Map();
+  const attachmentsFor = async (tpl) => {
+    const out = [];
+    for (const a of tpl.attachments || []) {
+      if (!files.has(a.id)) {
+        const box = JSON.parse(await readFile(new URL(`files/${a.id}.enc.json`, ROOT), 'utf8'));
+        const f = await decryptJSON(box, passphrase);
+        files.set(a.id, { filename: f.name, contentType: f.type, content: Buffer.from(f.data, 'base64') });
+      }
+      out.push(files.get(a.id));
+    }
+    return out;
+  };
   const plan = planRun(config, activity, now.getTime());
   log(`plan: ${plan.length} emails`);
   for (const [i, item] of plan.entries()) {
@@ -138,13 +152,16 @@ async function main() {
     const token = randomId(12);
     const msg = buildMessage(item, tpl, activity.progress[item.enrollment.id], settings, token);
     try {
-      if (DRY) log(`[dry run] ${mb.email} → ${msg.to.address || msg.to}: ${msg.subject}`);
+      // Never send without the attachment the template promises
+      msg.attachments = await attachmentsFor(tpl).catch((e) => { throw new Error(`attachment missing for ${tpl.name} (${e.message}). Not sent`); });
+      if (DRY) log(`[dry run] ${mb.email} → ${msg.to.address || msg.to}: ${msg.subject}${msg.attachments.length ? ` + ${msg.attachments.map((a) => a.filename).join(', ')}` : ''}`);
       else await send(mb, secrets, msg);
       recordSend(activity, item, { messageId: msg.messageId, token, subject: msg.subject, at: new Date().toISOString(), today });
       activity.mailboxStatus[mb.id] = { ...activity.mailboxStatus[mb.id], ok: true, sendError: null };
     } catch (err) {
-      activity.mailboxStatus[mb.id] = { ...activity.mailboxStatus[mb.id], ok: false, sendError: `SMTP: ${err.message}`, checkedAt: now.toISOString() };
-      log(`${mb.email} SMTP error:`, err.message);
+      const what = /^attachment/.test(err.message) ? 'Attachment' : 'SMTP';
+      activity.mailboxStatus[mb.id] = { ...activity.mailboxStatus[mb.id], ok: false, sendError: `${what}: ${err.message}`, checkedAt: now.toISOString() };
+      log(`${mb.email} ${what} error:`, err.message);
     }
     if (i < plan.length - 1 && !DRY) await sleep(GAP_MS * (0.6 + Math.random() * 0.8));
   }
