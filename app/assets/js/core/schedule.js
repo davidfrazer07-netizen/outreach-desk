@@ -203,6 +203,6 @@ export function emptyConfig() {
     settings: { timezone: 'Asia/Kolkata', days: [1, 2, 3, 4, 5], startHour: 9, endHour: 18,
       notifyEmail: '', ntfyTopic: '', trackerUrl: '', unsubscribeLine: true, postalAddress: '',
       writerName: '', writerProfile: '' },
-    contacts: [], templates: [], mailboxes: [], sequences: [], enrollments: [], repliesRead: {},
+    contacts: [], lists: [], templates: [], mailboxes: [], sequences: [], enrollments: [], repliesRead: {},
   };
 }

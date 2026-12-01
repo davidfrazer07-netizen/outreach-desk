@@ -4,12 +4,51 @@ import { contactsFromCSV, FIELDS } from '../core/csv.js';
 import { contactIndex } from '../core/stats.js';
 
 const PAGE = 50;
-const ui = { q: '', industry: '', status: '', page: 0, selected: new Set() };
+const ui = { q: '', industry: '', status: '', list: '', page: 0, selected: new Set() };
+const listName = (file) => file.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Imported contacts';
+const listsOf = (c) => (c.listIds || []).map((id) => state.config.lists?.find((l) => l.id === id)?.name).filter(Boolean);
+
+/** Put contacts in a list, creating it from `newName` when listId is 'new'. Returns the list id. */
+function addToList(cfg, contactIds, listId, newName) {
+  cfg.lists ||= [];
+  if (listId === 'new') {
+    const name = newName.trim().slice(0, 60);
+    const same = cfg.lists.find((l) => l.name.toLowerCase() === name.toLowerCase());
+    if (same) listId = same.id;
+    else { listId = newId(); cfg.lists.push({ id: listId, name, createdAt: new Date().toISOString() }); }
+  }
+  const ids = new Set(contactIds);
+  for (const c of cfg.contacts) if (ids.has(c.id)) c.listIds = [...new Set([...(c.listIds || []), listId])];
+  return listId;
+}
+
+function listPicker(defaultNew) {
+  const lists = state.config.lists || [];
+  return html`<div class="grid-2">
+    <label class="field"><span>Save to list</span><select class="input" name="list" data-list-pick>
+      <option value="new">New list</option>${lists.map((l) => html`<option value="${l.id}">${l.name}</option>`)}<option value="">No list</option></select></label>
+    <label class="field" data-new-list><span>List name</span><input class="input" name="listName" maxlength="60" value="${defaultNew}"></label></div>`;
+}
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('[data-list-pick]')) return;
+  const box = e.target.form?.querySelector('[data-new-list]');
+  if (box) box.style.visibility = e.target.value === 'new' ? '' : 'hidden';
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-del-list]');
+  if (b) { b.form.dataset.del = '1'; b.form.requestSubmit(); }
+});
+const pickedList = (f) => {
+  const v = f.list?.value ?? '';
+  if (v === 'new' && !f.listName.value.trim()) return null;
+  return { list: v, listName: f.listName?.value || '' };
+};
 const FIELD_LABEL = { firstName: 'First name', lastName: 'Last name', company: 'Company', email: 'Email', industry: 'Industry', phone: 'Phone num' };
 
 function filtered(index) {
   const q = ui.q.toLowerCase();
   return state.config.contacts.filter((c) => {
+    if (ui.list === 'none' ? (c.listIds || []).length : ui.list && !(c.listIds || []).includes(ui.list)) return false;
     if (ui.industry && c.industry !== ui.industry) return false;
     const st = index.get(c.id);
     const sup = state.activity.suppressed[c.email];
@@ -60,31 +99,49 @@ async function importFile(file) {
   if (!file) return;
   if (file.size > 10 * 1024 * 1024) { toast('That file is over 10 MB. Split it into smaller files'); return; }
   const text = await file.text();
-  const existing = new Set(state.config.contacts.map((c) => c.email));
-  const { contacts, skipped, missing } = contactsFromCSV(text, existing);
+  // Parse against an empty set so people already in EVA can still join the new list.
+  const { contacts: parsed, skipped, missing } = contactsFromCSV(text);
   if (missing.includes('email')) {
     await dialog({ title: 'No email column found', cancel: null, submit: 'OK',
       body: html`<p class="sec" style="margin:0">The first row should be headers: ${FIELDS.map((f) => FIELD_LABEL[f]).join(', ')}.</p>`.s });
     return;
   }
+  const byEmail = new Map(state.config.contacts.map((c) => [c.email, c]));
+  const contacts = parsed.filter((c) => !byEmail.has(c.email));
+  const known = parsed.filter((c) => byEmail.has(c.email)).map((c) => byEmail.get(c.email));
   const seqs = state.config.sequences;
+  const total = contacts.length + known.length;
   const res = await dialog({
     title: `Import ${file.name}`,
-    submit: contacts.length ? `Import ${fmt(contacts.length)} contacts` : 'Close',
+    submit: total ? (contacts.length ? `Import ${fmt(contacts.length)} contacts` : 'Add to list') : 'Close',
     body: html`<div class="stack">
-      <div class="grid-2"><div><div class="sec">Ready to import</div><div class="figure num" style="font-size:24px;margin-top:4px">${fmt(contacts.length)}</div></div>
+      <div class="grid-2"><div><div class="sec">New contacts</div><div class="figure num" style="font-size:24px;margin-top:4px">${fmt(contacts.length)}</div></div>
         <div><div class="sec">Skipped</div><div class="figure num" style="font-size:24px;margin-top:4px">${fmt(skipped.length)}</div></div></div>
+      ${known.length ? html`<div class="note">${fmt(known.length)} ${known.length === 1 ? 'is' : 'are'} already in EVA. They aren’t added twice, but they join the list</div>` : ''}
       ${missing.length ? html`<div class="note">Columns not found, left blank: ${missing.map((f) => FIELD_LABEL[f]).join(', ')}</div>` : ''}
       ${skipped.length ? html`<details><summary class="sec" style="cursor:pointer">Show skipped rows</summary><ul class="mono muted" style="max-height:160px;overflow:auto;padding-left:16px">${skipped.slice(0, 200).map((s) => html`<li>Line ${s.line}: ${s.reason}</li>`)}</ul></details>` : ''}
+      ${total ? listPicker(listName(file.name)) : ''}
       ${contacts.length && seqs.length ? html`<label class="field"><span>Then add them to</span><select class="input" name="seq"><option value="">Don’t add to a sequence yet</option>${seqs.map((s) => html`<option value="${s.id}">${s.name}</option>`)}</select></label>` : ''}
+      <div data-err></div>
     </div>`.s,
-    onSubmit: (f) => ({ seq: f.seq?.value || '' }),
+    onSubmit: (f) => {
+      if (!total) return {};
+      const l = pickedList(f);
+      if (!l) { f.querySelector('[data-err]').innerHTML = html`<div class="note err">Give the new list a name</div>`.s; return false; }
+      return { seq: f.seq?.value || '', ...l };
+    },
   });
-  if (!res || !contacts.length) return;
+  if (!res || !total) return;
   const now = new Date().toISOString();
   const added = contacts.map((c) => ({ ...c, id: newId(), createdAt: now, source: file.name }));
-  update((cfg) => { cfg.contacts.push(...added); });
-  toast(`${fmt(added.length)} contacts imported`);
+  let listId = '';
+  update((cfg) => {
+    cfg.contacts.push(...added);
+    if (res.list) listId = addToList(cfg, [...added, ...known].map((c) => c.id), res.list, res.listName);
+    if (listId) { ui.list = listId; ui.page = 0; } // show the new list once the page redraws
+  });
+  const ln = state.config.lists?.find((l) => l.id === listId)?.name;
+  toast(`${fmt(added.length)} contacts imported${ln ? ` to ${ln}` : ''}`);
   if (res.seq) {
     const seq = seqs.find((s) => s.id === res.seq);
     if (seq.mailboxIds.length) { const r = enroll(added.map((c) => c.id), seq); toast(`${fmt(r.added)} added to ${seq.name}`); }
@@ -92,13 +149,50 @@ async function importFile(file) {
   }
 }
 
+async function chooseList(ids) {
+  const res = await dialog({
+    title: `Add ${fmt(ids.length)} contacts to a list`, submit: 'Add to list',
+    body: html`<div class="stack">${listPicker('')}<div data-err></div></div>`.s,
+    onSubmit: (f) => {
+      const l = pickedList(f);
+      if (!l || !l.list) { f.querySelector('[data-err]').innerHTML = html`<div class="note err">${l ? 'Pick a list' : 'Give the new list a name'}</div>`.s; return false; }
+      return l;
+    },
+  });
+  if (!res) return;
+  let id = '';
+  update((cfg) => { id = addToList(cfg, ids, res.list, res.listName); });
+  toast(`Added to ${state.config.lists.find((l) => l.id === id)?.name}`);
+}
+
+async function manageList(id) {
+  const l = state.config.lists.find((x) => x.id === id);
+  if (!l) return;
+  const n = state.config.contacts.filter((c) => (c.listIds || []).includes(id)).length;
+  const res = await dialog({
+    title: 'Edit list', submit: 'Save',
+    body: html`<div class="stack"><label class="field"><span>Name</span><input class="input" name="name" maxlength="60" value="${l.name}"></label>
+      <p class="sec" style="margin:0">${fmt(n)} contacts. Deleting the list keeps the contacts and their sequences.</p>
+      <button type="button" class="btn danger sm" data-del-list style="align-self:flex-start">${icon('trash')}Delete list</button></div>`.s,
+    onSubmit: (f) => (f.dataset.del ? { del: true } : { name: f.name.value.trim() || l.name }),
+  });
+  if (!res) return;
+  update((cfg) => {
+    if (res.del) {
+      cfg.lists = cfg.lists.filter((x) => x.id !== id);
+      for (const c of cfg.contacts) if (c.listIds?.includes(id)) c.listIds = c.listIds.filter((x) => x !== id);
+    } else cfg.lists.find((x) => x.id === id).name = res.name;
+  });
+  if (res.del) { ui.list = ''; toast(`${l.name} deleted, contacts kept`); } else toast('List saved');
+}
+
 function exportCSV(list) {
   const index = contactIndex(state.config, state.activity);
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['First name', 'Last name', 'Company', 'Email', 'Industry', 'Phone num', 'Sequence', 'Status'].map(q).join(',')];
+  const rows = [['First name', 'Last name', 'Company', 'Email', 'Industry', 'Phone num', 'Lists', 'Sequence', 'Status'].map(q).join(',')];
   for (const c of list) {
     const st = index.get(c.id);
-    rows.push([c.firstName, c.lastName, c.company, c.email, c.industry, c.phone, st?.sequence || '', st?.status.label || ''].map(q).join(','));
+    rows.push([c.firstName, c.lastName, c.company, c.email, c.industry, c.phone, listsOf(c).join('; '), st?.sequence || '', st?.status.label || ''].map(q).join(','));
   }
   download('contacts.csv', rows.join('\n'));
 }
@@ -107,6 +201,8 @@ export default {
   rerenderOn: ['activity', 'config'],
   render(root) {
     const { config } = state;
+    const lists = config.lists || [];
+    if (ui.list && ui.list !== 'none' && !lists.some((l) => l.id === ui.list)) ui.list = ''; // list was deleted
     const index = contactIndex(config, state.activity);
     const list = filtered(index);
     const pages = Math.max(1, Math.ceil(list.length / PAGE));
@@ -133,12 +229,15 @@ export default {
       <section class="card" id="drop-zone">
         <div class="toolbar">
           <div class="search">${icon('search')}<input class="input sm" id="q" placeholder="Search" value="${ui.q}" style="height:32px"></div>
+          <select class="input sm" id="lst" style="height:32px"><option value="">All lists</option>${lists.map((l) => html`<option value="${l.id}" ${l.id === ui.list ? 'selected' : ''}>${l.name}</option>`)}${lists.length ? html`<option value="none" ${ui.list === 'none' ? 'selected' : ''}>Not in a list</option>` : ''}</select>
+          ${ui.list && ui.list !== 'none' ? html`<button class="btn ghost icon sm" id="edit-list" title="Rename or delete this list" aria-label="Edit list">${icon('pen')}</button>` : ''}
           <select class="input sm" id="ind" style="height:32px"><option value="">All industries</option>${industries.map((i) => html`<option ${i === ui.industry ? 'selected' : ''}>${i}</option>`)}</select>
           <select class="input sm" id="st" style="height:32px">
             ${[['', 'Any status'], ['none', 'Not in a sequence'], ['queued', 'Queued'], ['active', 'In progress'], ['replied', 'Replied'], ['finished', 'Finished'], ['bounced', 'Bounced'], ['unsubscribed', 'Unsubscribed'], ['paused', 'Paused']]
               .map(([v, l]) => html`<option value="${v}" ${v === ui.status ? 'selected' : ''}>${l}</option>`)}</select>
           <div style="margin-left:auto" class="row">
             ${sel.size ? html`<span class="sec">${fmt(sel.size)} selected</span>
+              <button class="btn sm" id="add-list">${icon('plus')}Add to list</button>
               <button class="btn sm" id="add-seq">${icon('split')}Add to sequence</button>
               <button class="btn sm" id="pause-sel">${icon('pause')}Stop sequence</button>
               <button class="btn sm danger" id="del-sel">${icon('trash')}Delete</button>` : html`<button class="btn sm" id="sel-all">Select all ${fmt(list.length)}</button>`}
@@ -146,12 +245,12 @@ export default {
         </div>
         <div class="table-wrap"><table class="table">
           <thead><tr><th style="width:44px"><input type="checkbox" class="check" id="page-all" ${allOnPage ? 'checked' : ''} aria-label="Select page"></th>
-            <th>Name</th><th>Company</th><th>Email</th><th>Industry</th><th>Phone</th><th>Sequence</th><th>Status</th></tr></thead>
+            <th>Name</th><th>Company</th><th>Email</th><th>List</th><th>Industry</th><th>Phone</th><th>Sequence</th><th>Status</th></tr></thead>
           <tbody>${rows.map((c) => {
             const st = index.get(c.id);
             const sup = state.activity.suppressed[c.email];
             return html`<tr><td><input type="checkbox" data-id="${c.id}" ${sel.has(c.id) ? 'checked' : ''} aria-label="Select ${fullName(c)}"></td>
-              <td>${fullName(c)}</td><td class="sec">${c.company}</td><td class="sec">${c.email}</td><td class="sec">${c.industry}</td>
+              <td>${fullName(c)}</td><td class="sec">${c.company}</td><td class="sec">${c.email}</td><td class="sec">${listsOf(c).join(', ') || '—'}</td><td class="sec">${c.industry}</td>
               <td class="sec num">${c.phone}</td><td class="sec">${st?.sequence || '—'}</td>
               <td>${st ? html`<span class="tag"><span class="dot ${({ err: 'err', ok: 'ok', accent: 'acc' })[st.status.tone] || ''}"></span>${st.status.label}</span>`
                 : sup ? html`<span class="tag"><span class="dot err"></span>${sup === 'bounced' ? 'Bounced' : 'Unsubscribed'}</span>` : html`<span class="muted">Not in a sequence</span>`}</td></tr>`;
@@ -176,6 +275,9 @@ export default {
       clearTimeout(qTimer);
       qTimer = setTimeout(() => { ui.q = e.target.value; ui.page = 0; rerender(); const q = $('#q', root); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 200);
     });
+    $('#lst', root)?.addEventListener('change', (e) => { ui.list = e.target.value; ui.page = 0; rerender(); });
+    $('#edit-list', root)?.addEventListener('click', () => manageList(ui.list));
+    $('#add-list', root)?.addEventListener('click', () => chooseList([...sel]));
     $('#ind', root)?.addEventListener('change', (e) => { ui.industry = e.target.value; ui.page = 0; rerender(); });
     $('#st', root)?.addEventListener('change', (e) => { ui.status = e.target.value; ui.page = 0; rerender(); });
     $('#prev', root)?.addEventListener('click', () => { ui.page--; rerender(); });
