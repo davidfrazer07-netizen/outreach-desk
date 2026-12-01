@@ -1,5 +1,5 @@
 import { html, icon, $, fmt, pct, ago, fullName } from '../ui.js';
-import { state } from '../store.js';
+import { state, update } from '../store.js';
 import { series, totals, previousTotals, sequenceStats, mailboxToday } from '../core/stats.js';
 import { zoned } from '../core/schedule.js';
 import { COUNTRIES, homeCountry, reachByCountry } from '../core/geo.js';
@@ -26,6 +26,7 @@ function reachCard(reach, home) {
 }
 
 let range = 14;
+let showHidden = false; // reveal sequences hidden from the Overview, to unhide them
 
 function delta(cur, prev, unit = '', label = 'vs previous period') {
   if (!prev) return html`<span>No earlier data to compare</span>`;
@@ -111,6 +112,9 @@ export default {
     const home = homeCountry(tz);
     const reach = reachByCountry(config, activity, home);
 
+    const hiddenCount = config.sequences.filter((x) => x.hideOnOverview).length;
+    if (!hiddenCount) showHidden = false;
+    const shownSeqs = config.sequences.filter((x) => showHidden || !x.hideOnOverview);
     root.innerHTML = html`
       <div class="page-head">
         <div><h1>${monthTitle}</h1><div class="sub">Last ${range} days, ${tz.replace('_', ' ')} time</div></div>
@@ -152,16 +156,21 @@ export default {
       ${reachCard(reach, home)}
       <div class="duo">
         <section class="card">
-          <div class="card-head"><h2>Sequences</h2><a class="right btn ghost sm" href="#/sequences">All sequences</a></div>
-          ${config.sequences.length ? html`<div class="table-wrap"><table class="table">
-            <thead><tr><th>Name</th><th>Status</th><th class="num">Contacts</th><th class="num">Sent</th><th class="num">Opened</th><th class="num">Replied</th></tr></thead>
-            <tbody>${config.sequences.map((s) => {
+          <div class="card-head"><h2>Sequences</h2>
+            ${hiddenCount ? html`<button class="btn ghost sm muted" data-show-hidden aria-pressed="${showHidden}">${showHidden ? 'Done' : `${hiddenCount} hidden`}</button>` : ''}
+            <a class="right btn ghost sm" href="#/sequences">All sequences</a></div>
+          ${shownSeqs.length ? html`<div class="table-wrap"><table class="table">
+            <thead><tr><th>Name</th><th>Status</th><th class="num">Contacts</th><th class="num">Sent</th><th class="num">Opened</th><th class="num">Replied</th><th class="hide-col"><span class="sr">Show on Overview</span></th></tr></thead>
+            <tbody>${shownSeqs.map((s) => {
               const st = sequenceStats(s, config, activity);
-              return html`<tr class="link" data-href="#/sequences/${s.id}"><td>${s.name}</td>
+              return html`<tr class="link ${s.hideOnOverview ? 'is-hidden' : ''}" data-href="#/sequences/${s.id}"><td>${s.name}</td>
                 <td><span class="tag"><span class="dot ${s.status === 'active' ? 'ok' : ''}"></span>${s.status === 'active' ? 'Active' : s.status === 'paused' ? 'Paused' : 'Draft'}</span></td>
                 <td class="num">${fmt(st.contacts)}</td><td class="num">${fmt(st.sent)}</td>
-                <td class="num">${pct(st.opened, st.reached)}</td><td class="num">${pct(st.replied, st.reached)}</td></tr>`;
-            })}</tbody></table></div>` : html`<div class="empty"><p>No sequences yet</p><a class="btn sm" href="#/sequences">${icon('plus')}New sequence</a></div>`}
+                <td class="num">${pct(st.opened, st.reached)}</td><td class="num">${pct(st.replied, st.reached)}</td>
+                <td class="hide-col"><button class="btn ghost icon sm" data-hide-seq="${s.id}" title="${s.hideOnOverview ? 'Show on Overview' : 'Hide from Overview'}" aria-label="${s.hideOnOverview ? 'Show' : 'Hide'} ${s.name} on Overview">${icon(s.hideOnOverview ? 'eye' : 'eyeOff')}</button></td></tr>`;
+            })}</tbody></table></div>`
+          : config.sequences.length ? html`<div class="empty"><p>All sequences are hidden from the Overview</p><button class="btn sm" data-show-hidden>Show hidden</button></div>`
+          : html`<div class="empty"><p>No sequences yet</p><a class="btn sm" href="#/sequences">${icon('plus')}New sequence</a></div>`}
         </section>
         <section class="card">
           <div class="card-head"><h2>Recent activity</h2></div>
@@ -170,7 +179,11 @@ export default {
       </div>`.s;
 
     root.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => { range = Number(b.dataset.range); this.render(root); }));
-    root.querySelectorAll('tr[data-href]').forEach((tr) => tr.addEventListener('click', () => { location.hash = tr.dataset.href; }));
+    root.querySelectorAll('tr[data-href]').forEach((tr) => tr.addEventListener('click', (e) => { if (!e.target.closest('button')) location.hash = tr.dataset.href; }));
+    root.querySelectorAll('[data-show-hidden]').forEach((b) => b.addEventListener('click', () => { showHidden = !showHidden; this.render(root); }));
+    root.querySelectorAll('[data-hide-seq]').forEach((b) => b.addEventListener('click', () => {
+      update((cfg) => { const q = cfg.sequences.find((x) => x.id === b.dataset.hideSeq); if (q) q.hideOnOverview = !q.hideOnOverview; });
+    }));
 
     const holder = $('#chart', root);
     const draw = () => {
