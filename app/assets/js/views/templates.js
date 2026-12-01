@@ -5,6 +5,8 @@ import { templateStats } from '../core/stats.js';
 import { aiWrite, aiEdit } from './template-ai.js';
 
 let previewContact = 0;
+let previewMailbox = ''; // mailbox id the preview sends from; the first mailbox until one is picked
+const previewBox = () => state.config.mailboxes.find((m) => m.id === previewMailbox) || state.config.mailboxes[0];
 const ACCEPT = '.pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp';
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_TOTAL = 10 * 1024 * 1024;
@@ -23,7 +25,7 @@ function usedIn(id) {
 function previewHTML(t) {
   const cs = state.config.contacts;
   const c = cs[previewContact % Math.max(1, cs.length)] || { firstName: 'Asha', lastName: 'Rao', company: 'Rao & Sons', industry: 'Retail', email: 'asha@raoandsons.in' };
-  const mb = state.config.mailboxes[0];
+  const mb = previewBox();
   const extra = { senderName: mb?.fromName || '' };
   const subject = merge(t.subject, c, extra);
   const body = merge(t.body, c, extra) + (mb?.signature ? `\n\n${mb.signature}` : '');
@@ -68,7 +70,9 @@ export default {
             </div>
             <div class="stack tight">
               <div class="row" style="justify-content:space-between"><span class="sec">Preview</span>
-                ${config.contacts.length > 1 ? html`<button class="btn ghost sm" id="next-c">Another contact</button>` : ''}</div>
+                <span class="row" style="gap:8px">
+                  ${config.mailboxes.length > 1 ? html`<select class="input sm" id="prev-mb" aria-label="Preview from mailbox" style="height:32px;max-width:220px">${config.mailboxes.map((m) => html`<option value="${m.id}" ${m.id === previewBox()?.id ? 'selected' : ''}>From ${m.email}</option>`)}</select>` : ''}
+                  ${config.contacts.length > 1 ? html`<button class="btn ghost sm" id="next-c">Another contact</button>` : ''}</span></div>
               <div class="preview" id="prev">${previewHTML(tpl)}</div>
               <div class="muted" style="font-size:12px">Used in ${usedIn(tpl.id).map((s) => s.name).join(', ') || 'no sequences yet'}</div>
             </div>
@@ -106,8 +110,9 @@ export default {
       f.dispatchEvent(new Event('input'));
     }));
     $('#next-c', root)?.addEventListener('click', () => { previewContact++; refresh(); });
+    $('#prev-mb', root)?.addEventListener('change', (e) => { previewMailbox = e.target.value; refresh(); });
     $('#dup', root).addEventListener('click', () => create(tpl));
-    const sender = state.config.mailboxes[0]?.fromName || '';
+    const sender = previewBox()?.fromName || '';
     const apply = (d) => {
       if (!d) return;
       update(() => { tpl.subject = d.subject; tpl.body = d.body; }, { silent: true });
