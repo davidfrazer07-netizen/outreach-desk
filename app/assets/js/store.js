@@ -252,9 +252,10 @@ export async function setSecret(name, value) {
   emit('secrets');
 }
 
+const EXT_TYPE = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
 /** Encrypt a file and store it as data/files/<id>.enc.json for the engine to attach. Returns its metadata. */
 export async function uploadAttachment(file) {
-  const meta = { id: randomId(8), name: file.name.slice(0, 120), type: file.type || 'application/octet-stream', size: file.size };
+  const meta = { id: randomId(8), name: file.name.slice(0, 120), type: file.type || EXT_TYPE[(file.name.match(/\.(\w+)$/)?.[1] || '').toLowerCase()] || 'application/octet-stream', size: file.size };
   if (state.mode !== 'github') return meta; // sample data: nothing is saved
   const data = b64.toB64(new Uint8Array(await file.arrayBuffer()));
   const box = await encryptJSON({ name: meta.name, type: meta.type, data }, state.conn.passphrase);

@@ -8,7 +8,7 @@ let previewContact = 0;
 let showHidden = false; // list hidden templates too, to unhide them
 let previewMailbox = ''; // mailbox id the preview sends from; the first mailbox until one is picked
 const previewBox = () => state.config.mailboxes.find((m) => m.id === previewMailbox) || state.config.mailboxes[0];
-const ACCEPT = '.pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp';
+const ACCEPT = '.pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp,.mp4,video/mp4,.mov,video/quicktime,.webm,video/webm';
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_TOTAL = 10 * 1024 * 1024;
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -67,8 +67,8 @@ export default {
               <label class="field"><span>Body</span><textarea class="input" id="body" rows="14">${tpl.body}</textarea></label>
               <div class="field"><span>Attachments</span>
                 <div class="att-list">${(tpl.attachments || []).map((a) => html`<span class="att">${icon('file')}${a.name}<span class="muted">${size(a.size)}</span><button class="btn ghost icon sm" data-rm-att="${a.id}" aria-label="Remove ${a.name}">${icon('x')}</button></span>`)}
-                  <label class="btn sm" id="att-add" style="cursor:pointer">${icon('plus')}Add PDF or image<input type="file" id="att-file" accept="${ACCEPT}" multiple hidden></label></div>
-                <span class="hint">Up to 5 MB a file and 10 MB in all. Attachments on a first cold email often land in spam, so they work best on follow-ups</span></div>
+                  <label class="btn sm" id="att-add" style="cursor:pointer">${icon('plus')}Add PDF, image or video<input type="file" id="att-file" accept="${ACCEPT}" multiple hidden></label></div>
+                <span class="hint">Up to 5 MB a file and 10 MB in all. Attachments on a first cold email often land in spam, so they work best on follow-ups. Some inboxes won’t play video inline, so mention it in the email</span></div>
               <div class="field"><span>Insert</span><div class="chips">${TAGS.map(([t]) => html`<button class="chip" data-tag="${t}">{{${t}}}</button>`)}</div>
                 <span class="hint">Fallback after a pipe, like {{first_name|there}}. Your mailbox signature and the unsubscribe line are added when sending</span></div>
               <div id="warn"></div>
@@ -164,11 +164,11 @@ export default {
     $('#att-file', root).addEventListener('change', async (e) => {
       const picked = [...e.target.files];
       e.target.value = '';
-      const ok = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
+      const ok = /^(application\/pdf|image\/(png|jpeg|gif|webp)|video\/(mp4|quicktime|webm))$/;
       let total = (tpl.attachments || []).reduce((n, a) => n + a.size, 0);
       $('#att-add', root).classList.add('busy');
       for (const f of picked) {
-        if (!ok.test(f.type)) { toast(`${f.name}: only PDF, PNG, JPG, GIF or WebP`); continue; }
+        if (!ok.test(f.type) && !/\.(pdf|png|jpe?g|gif|webp|mp4|mov|webm)$/i.test(f.name)) { toast(`${f.name}: only PDF, PNG, JPG, GIF, WebP, MP4, MOV or WebM`); continue; }
         if (f.size > MAX_FILE) { toast(`${f.name} is ${size(f.size)}. Keep each file under 5 MB`); continue; }
         if (total + f.size > MAX_TOTAL) { toast(`${f.name} would take this template over 10 MB`); continue; }
         try {
