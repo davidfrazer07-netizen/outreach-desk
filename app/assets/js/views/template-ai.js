@@ -1,7 +1,7 @@
 // Write with AI / Edit with AI dialogs for the template editor. Nothing is saved until the user accepts.
 import { html, raw, dialog, toast } from '../ui.js';
 import { unknownTags } from '../core/merge.js';
-import { aiReady, aiSettings, writeEmail, editEmail, EDIT_ACTIONS, PHASES } from '../ai.js';
+import { aiReady, writeEmail, editEmail, EDIT_ACTIONS, PHASES, modelPicker, bindModelPicker } from '../ai.js';
 import { state } from '../store.js';
 
 // The writer voice from Settings (e.g. Alex's skill and playbook), saved in the encrypted config.
@@ -32,13 +32,16 @@ function busy(form, label, fn) {
 }
 
 const select = (name, opts, value) => html`<select class="input" name="${name}">${opts.map((o) => html`<option ${o === value ? 'selected' : ''}>${o}</option>`)}</select>`;
-const modelNote = () => html`<span class="hint">${profile() ? `Voice: ${profile().name} · ` : 'Voice: default · '}Model: ${aiSettings().model || 'OpenRouter auto'}. Change either in Settings</span>`;
+const modelNote = () => html`${raw(modelPicker())}<span class="hint">Voice: ${profile()?.name || 'default'}. Change it in Settings</span>`;
+// The dialog is in the page once this runs, so the model menu can be filled.
+const fillModels = () => queueMicrotask(() => bindModelPicker(document.querySelector('dialog[open]')));
 
 /** Opens the brief dialog. Resolves with { subject, body } once accepted, or null. */
 export async function aiWrite(tpl, senderName) {
   if (needKey()) return null;
   const b = { tone: 'Friendly and direct', length: 'Short, about 70 words', kind: 'First email', phase: PHASES[0], ...lastBrief() };
   const voice = profile();
+  fillModels();
   const draft = await dialog({
     title: voice ? `Write with ${voice.name}` : 'Write with AI',
     submit: 'Write draft',
@@ -54,7 +57,7 @@ export async function aiWrite(tpl, senderName) {
       <label class="field"><span>Anything else (optional)</span><input class="input" name="notes" maxlength="500" value="${b.notes || ''}" placeholder="Mention we work with 40+ brands. Ask if they have a launch coming up"></label>
       ${modelNote()}<div data-err></div></div>`.s,
     onSubmit: (form) => busy(form, 'Writing…', async () => {
-      const f = Object.fromEntries(new FormData(form));
+      const { model: _m, ...f } = Object.fromEntries(new FormData(form));
       keepBrief({ ...b, ...f });
       return writeEmail({ ...f, kind: f.kind === 'Follow-up' ? 'followup' : 'first', sender: senderName }, voice);
     }),
@@ -67,6 +70,7 @@ export async function aiEdit(tpl, usedIn = []) {
   if (needKey()) return null;
   if (!tpl.body.trim()) { toast('Write something first, or use Write with AI'); return null; }
   let action = '';
+  fillModels();
   const out = await dialog({
     title: profile() ? `Edit with ${profile().name}` : 'Edit with AI',
     submit: 'Rewrite',

@@ -199,7 +199,7 @@ code, .code { font-family: var(--mono); font-size: 12px; background: var(--raise
 /* Layout helpers */
 .split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
 .split.aside-right { grid-template-columns: minmax(0, 1fr) 300px; }
-.split > *, .duo > *, .grid-2 > *, .stats > * { min-width: 0; }
+.split > *, .duo > *, .grid-2 > *, .grid-3 > *, .stats > * { min-width: 0; }
 .list-pick { display: flex; flex-direction: column; padding: 8px; gap: 2px; }
 .list-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 8px; border: 0; background: transparent; cursor: pointer; }
 .list-pick button:hover { background: var(--raised); }
