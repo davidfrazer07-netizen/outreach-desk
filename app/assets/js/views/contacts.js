@@ -1,6 +1,6 @@
 import { html, icon, $, $$, fmt, toast, dialog, confirmDialog, download, fullName } from '../ui.js';
 import { state, update, newId } from '../store.js';
-import { contactsFromCSV, FIELDS } from '../core/csv.js';
+import { contactsFromCSV, FIELDS, isEmail } from '../core/csv.js';
 import { contactIndex } from '../core/stats.js';
 
 const PAGE = 50;
@@ -186,6 +186,33 @@ async function manageList(id) {
   if (res.del) { ui.list = ''; toast(`${l.name} deleted, contacts kept`); } else toast('List saved');
 }
 
+/** Fix a contact's details. Changes apply from the next email the engine sends. */
+async function editContact(id) {
+  const contact = state.config.contacts.find((c) => c.id === id);
+  if (!contact) return;
+  const flagged = state.activity.suppressed?.[contact.email];
+  const result = await dialog({
+    title: `Edit ${fullName(contact) || contact.email}`,
+    submit: 'Save',
+    body: html`<div class="stack">
+      ${flagged ? html`<div class="note">This address ${flagged === 'bounced' ? 'bounced' : 'unsubscribed'}. Fixing the email clears that for the new address only. Add them to a sequence again to resume</div>` : ''}
+      <div class="grid-2">${Object.entries(FIELD_LABEL).map(([key, label]) => html`<label class="field"><span>${label}</span><input class="input" name="${key}" type="${key === 'email' ? 'email' : 'text'}" maxlength="200" value="${contact[key] ?? ''}" ${key === 'email' ? 'required' : ''}></label>`)}</div>
+      <div data-err></div></div>`.s,
+    onSubmit(form) {
+      const data = Object.fromEntries(new FormData(form));
+      for (const k of Object.keys(data)) data[k] = String(data[k]).trim().replace(/\s+/g, ' ').slice(0, 200);
+      data.email = data.email.toLowerCase();
+      const err = form.querySelector('[data-err]');
+      if (!isEmail(data.email)) { err.innerHTML = html`<div class="note err">That email doesn’t look right</div>`.s; return false; }
+      if (state.config.contacts.some((c) => c.id !== id && c.email === data.email)) { err.innerHTML = html`<div class="note err">${data.email} is already a contact</div>`.s; return false; }
+      return data;
+    },
+  });
+  if (!result) return;
+  update((cfg) => { const c = cfg.contacts.find((x) => x.id === id); if (c) Object.assign(c, result); });
+  toast('Contact updated');
+}
+
 function exportCSV(list) {
   const index = contactIndex(state.config, state.activity);
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -245,15 +272,16 @@ export default {
         </div>
         <div class="table-wrap"><table class="table">
           <thead><tr><th style="width:44px"><input type="checkbox" class="check" id="page-all" ${allOnPage ? 'checked' : ''} aria-label="Select page"></th>
-            <th>Name</th><th>Company</th><th>Email</th><th>List</th><th>Industry</th><th>Phone</th><th>Sequence</th><th>Status</th></tr></thead>
+            <th>Name</th><th>Company</th><th>Email</th><th>List</th><th>Industry</th><th>Phone</th><th>Sequence</th><th>Status</th><th class="edit-col"><span class="sr">Edit</span></th></tr></thead>
           <tbody>${rows.map((c) => {
             const st = index.get(c.id);
             const sup = state.activity.suppressed[c.email];
             return html`<tr><td><input type="checkbox" data-id="${c.id}" ${sel.has(c.id) ? 'checked' : ''} aria-label="Select ${fullName(c)}"></td>
-              <td>${fullName(c)}</td><td class="sec">${c.company}</td><td class="sec">${c.email}</td><td class="sec">${listsOf(c).join(', ') || '—'}</td><td class="sec">${c.industry}</td>
+              <td><button class="linkish" data-edit="${c.id}">${fullName(c) || c.email}</button></td><td class="sec">${c.company}</td><td class="sec">${c.email}</td><td class="sec">${listsOf(c).join(', ') || '—'}</td><td class="sec">${c.industry}</td>
               <td class="sec num">${c.phone}</td><td class="sec">${st?.sequence || '—'}</td>
               <td>${st ? html`<span class="tag"><span class="dot ${({ err: 'err', ok: 'ok', accent: 'acc' })[st.status.tone] || ''}"></span>${st.status.label}</span>`
-                : sup ? html`<span class="tag"><span class="dot err"></span>${sup === 'bounced' ? 'Bounced' : 'Unsubscribed'}</span>` : html`<span class="muted">Not in a sequence</span>`}</td></tr>`;
+                : sup ? html`<span class="tag"><span class="dot err"></span>${sup === 'bounced' ? 'Bounced' : 'Unsubscribed'}</span>` : html`<span class="muted">Not in a sequence</span>`}</td>
+              <td class="edit-col"><button class="btn ghost icon sm" data-edit="${c.id}" title="Edit contact" aria-label="Edit ${fullName(c) || c.email}">${icon('pen')}</button></td></tr>`;
           })}</tbody></table>
           ${rows.length === 0 ? html`<div class="empty"><p>No contacts match these filters</p></div>` : ''}</div>
         <div class="pager"><span>${fmt(list.length ? ui.page * PAGE + 1 : 0)} to ${fmt(Math.min(list.length, (ui.page + 1) * PAGE))} of ${fmt(list.length)}</span>
@@ -285,6 +313,7 @@ export default {
     $('#sel-all', root)?.addEventListener('click', () => { list.forEach((c) => sel.add(c.id)); rerender(); });
     $('#page-all', root)?.addEventListener('change', (e) => { rows.forEach((c) => (e.target.checked ? sel.add(c.id) : sel.delete(c.id))); rerender(); });
     $$('input[data-id]', root).forEach((cb) => cb.addEventListener('change', () => { cb.checked ? sel.add(cb.dataset.id) : sel.delete(cb.dataset.id); rerender(); }));
+    $$('[data-edit]', root).forEach((b) => b.addEventListener('click', () => editContact(b.dataset.edit)));
     $('#add-seq', root)?.addEventListener('click', () => chooseSequence([...sel]));
     $('#pause-sel', root)?.addEventListener('click', () => {
       let n = 0;
