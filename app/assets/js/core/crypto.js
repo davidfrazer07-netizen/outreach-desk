@@ -58,4 +58,14 @@ export function randomId(bytes = 8) {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * Folder name of the no-JavaScript snapshot: an HMAC of the passphrase, so the link can't be
+ * guessed and needs no extra secret. The dashboard and the build step derive the same value.
+ */
+export async function liteSlug(passphrase) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(passphrase), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode('eva-lite-v1')));
+  return Array.from(sig.subarray(0, 12), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 export const b64 = { toB64, fromB64 };

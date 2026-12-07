@@ -16,6 +16,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write # to rebuild the no-JavaScript snapshot after a change
 
 jobs:
   run:
@@ -55,11 +56,17 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: node engine/run.mjs
       - name: Save activity
+        id: save
         run: |
           git config user.name "outreach-engine"
           git config user.email "outreach-engine@users.noreply.github.com"
           git add data/activity.enc.json 2>/dev/null || true
           if git diff --cached --quiet; then echo "nothing to save"; exit 0; fi
           git commit -m "engine: update activity [skip ci]"
-          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 5; done
+          for i in 1 2 3; do git pull --rebase && git push && echo "changed=true" >> "$GITHUB_OUTPUT" && exit 0; sleep 5; done
           exit 1
+      - name: Rebuild no-JavaScript snapshot
+        if: steps.save.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main || echo "couldn't start the snapshot rebuild" 

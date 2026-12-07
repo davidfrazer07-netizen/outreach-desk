@@ -1,6 +1,6 @@
 import { html, icon, $, $$, toast, download, ago, confirmDialog } from '../ui.js';
 import { state, update, setSecret, runEngine, refreshSecrets, refreshRun, forgetConnection, secretName } from '../store.js';
-import { randomId } from '../core/crypto.js';
+import { randomId, liteSlug } from '../core/crypto.js';
 import { aiSettings, saveAi, forgetAi, listModels, defaultModel, checkKey } from '../ai.js';
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
@@ -87,6 +87,11 @@ export default {
             <div class="row" style="margin-top:12px"><button class="btn sm" id="fix-pass">${icon('lock')}Save passphrase secret again</button><button class="btn ghost sm" id="re-sec">${icon('refresh')}Recheck</button></div>
           </div></section>`}
 
+        ${demo ? '' : html`<section class="card"><div class="card-head"><h2>No-JavaScript version</h2></div><div class="card-pad stack tight">
+          <p class="sec" style="margin:0">A read-only copy of the Overview, sequences, templates, mailboxes and contacts that works without JavaScript. It’s rebuilt after each engine run that changes something, and whenever you save in EVA</p>
+          <div class="row" style="flex-wrap:wrap"><a class="btn sm" id="lite-link" href="#" target="_blank" rel="noopener noreferrer">${icon('eye')}Open it</a><button class="btn ghost sm" id="lite-copy">${icon('copy')}Copy link</button></div>
+          <span class="hint">Anyone with this link can see it, with no sign-in. Contact emails are partly hidden, and phone numbers and reply text are left out. Share it only with people you trust. Changing your passphrase changes the link</span></div></section>`}
+
         <section class="card"><div class="card-head"><h2>AI writing</h2></div><div class="card-pad stack">
           <p class="sec" style="margin:0">Powers Write with AI and Edit with AI in Templates, through OpenRouter. The key stays in this browser only and is never saved to GitHub</p>
           ${ai.key ? html`<div class="row" style="justify-content:space-between;flex-wrap:wrap">
@@ -145,6 +150,11 @@ export default {
     $('#run', root)?.addEventListener('click', () => runEngine(false).then(() => toast('Engine started')).catch((e) => toast(e.message)));
     $('#dry', root)?.addEventListener('click', () => runEngine(true).then(() => toast('Dry run started. Open the log in a minute')).catch((e) => toast(e.message)));
     $('#re-sec', root)?.addEventListener('click', () => { refreshSecrets().catch((e) => toast(e.message)); refreshRun().catch(() => {}); });
+    if (!demo) liteSlug(state.conn.passphrase).then((slug) => {
+      const url = new URL(`lite/${slug}/`, location.href.split('#')[0]).href;
+      const a = $('#lite-link', root); if (a) a.href = url;
+      $('#lite-copy', root)?.addEventListener('click', () => navigator.clipboard.writeText(url).then(() => toast('Link copied')).catch(() => toast(url)));
+    });
     $('#fix-pass', root)?.addEventListener('click', () => setSecret('OUTREACH_PASSPHRASE', state.conn.passphrase).then(() => toast('Passphrase secret saved')).catch((e) => toast(e.message)));
     $('#voice-text', root).addEventListener('input', (e) => { $('#voice-count', root).textContent = voiceCount(e.target.value); });
     $('#voice-import', root).addEventListener('click', () => $('#voice-file', root).click());
