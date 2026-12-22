@@ -64,6 +64,29 @@ export function sequenceStats(seq, config, activity) {
   return s;
 }
 
+/** A sequence is left off the Overview when it, or its campaign, is hidden there. */
+export function isHidden(seq, config) {
+  if (seq.hideOnOverview) return true;
+  return !!(seq.campaignId && (config.campaigns || []).find((c) => c.id === seq.campaignId)?.hideOnOverview);
+}
+
+export const campaignSequences = (camp, config) => config.sequences.filter((s) => (camp ? s.campaignId === camp.id : !(config.campaigns || []).some((c) => c.id === s.campaignId)));
+
+/** Totals across a campaign's sequences. Pass null for sequences that aren't in a campaign. */
+export function campaignStats(camp, config, activity) {
+  const seqs = campaignSequences(camp, config);
+  const t = { sequences: seqs.length, live: 0, contacts: 0, active: 0, sent: 0, opened: 0, replied: 0, bounced: 0, reached: 0 };
+  for (const s of seqs) {
+    const st = sequenceStats(s, config, activity);
+    if (s.status === 'active') t.live++;
+    for (const k of ['contacts', 'active', 'sent', 'opened', 'replied', 'bounced', 'reached']) t[k] += st[k];
+  }
+  return t;
+}
+
+/** Contacts in a list. */
+export const listContacts = (listId, config) => config.contacts.filter((c) => (c.listIds || []).includes(listId));
+
 export function variantStats(activity, seqId, stepKey, templateId) {
   return activity.variantStats[`${seqId}|${stepKey}|${templateId}`] || { sent: 0, opened: 0, replied: 0 };
 }
@@ -82,13 +105,13 @@ export function mailboxToday(activity, mailbox, today) {
 }
 
 /**
- * The Overview's view of the data with sequences marked hideOnOverview taken out: their
+ * The Overview's view of the data with hidden sequences (or sequences in a hidden campaign) taken out: their
  * enrollments, contacts only they reach, events, replies, and their share of the daily totals.
  * Daily totals are stored for all sequences together, so the hidden share is rebuilt from the
  * timestamps on each contact's sends, opens and reply, then subtracted.
  */
 export function withoutHidden(config, activity) {
-  const hidden = new Set(config.sequences.filter((s) => s.hideOnOverview).map((s) => s.id));
+  const hidden = new Set(config.sequences.filter((s) => isHidden(s, config)).map((s) => s.id));
   if (!hidden.size) return { config, activity };
   const tz = config.settings.timezone || 'UTC';
   const hiddenE = new Set(config.enrollments.filter((e) => hidden.has(e.sequenceId)).map((e) => e.id));

@@ -159,3 +159,27 @@ test('withoutHidden removes a hidden sequence from totals, events, replies and c
   assert.deepEqual(v.config.contacts.map((c) => c.id), ['c1', 'c3']); // c1 is still in a shown sequence
   assert.equal(act.daily['2026-11-16'].sent, 3); // the original is untouched
 });
+
+test('campaignStats adds up its sequences, and hiding a campaign hides its sequences', async () => {
+  const { campaignStats, campaignSequences, withoutHidden } = await import('../app/assets/js/core/stats.js');
+  const { emptyConfig, emptyActivity } = await import('../app/assets/js/core/schedule.js');
+  const config = emptyConfig();
+  config.campaigns = [{ id: 'k1', name: 'K1' }];
+  config.sequences = [{ id: 'a', status: 'active', campaignId: 'k1' }, { id: 'b', status: 'paused', campaignId: 'k1' }, { id: 'c', status: 'active' }];
+  config.contacts = [{ id: 'x' }, { id: 'y' }, { id: 'z' }];
+  config.enrollments = [
+    { id: 'e1', contactId: 'x', sequenceId: 'a', status: 'active' },
+    { id: 'e2', contactId: 'y', sequenceId: 'b', status: 'active' },
+    { id: 'e3', contactId: 'z', sequenceId: 'c', status: 'active' },
+  ];
+  const act = emptyActivity();
+  act.progress.e1 = { sent: 2, opened: true, replied: true, done: true, messages: [] };
+  act.progress.e2 = { sent: 1, opened: false, messages: [] };
+  const st = campaignStats(config.campaigns[0], config, act);
+  assert.equal(st.sequences, 2); assert.equal(st.live, 1); assert.equal(st.contacts, 2);
+  assert.equal(st.sent, 3); assert.equal(st.replied, 1); assert.equal(st.reached, 2);
+  assert.deepEqual(campaignSequences(null, config).map((s) => s.id), ['c']);
+  config.campaigns[0].hideOnOverview = true;
+  const v = withoutHidden(config, act);
+  assert.deepEqual(v.config.enrollments.map((e) => e.id), ['e3']);
+});

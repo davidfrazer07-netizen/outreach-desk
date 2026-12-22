@@ -26,18 +26,26 @@ export function makeDemo() {
     { id: 't5', name: 'Breakup', subject: '', body: 'Hi {{first_name}},\n\nI’ll close the loop here. If it becomes relevant later, this thread is the easiest way to reach me.' },
   ];
   config.sequences = [
-    { id: 's1', name: 'Founders, Indian D2C', status: 'active', mailboxIds: ['mb1rah', 'mb2ana'], createdAt: '2026-10-12',
+    { id: 's1', name: 'Founders, Indian D2C', status: 'active', mailboxIds: ['mb1rah', 'mb2ana'], createdAt: '2026-10-12', campaignId: 'cp1', listIds: ['l1'],
       first: { variants: [{ templateId: 't1', weight: 50 }, { templateId: 't2', weight: 50 }] },
       opened: [{ delayDays: 2, variants: [{ templateId: 't3', weight: 100 }] }, { delayDays: 4, variants: [{ templateId: 't5', weight: 100 }] }],
       notOpened: [{ delayDays: 4, variants: [{ templateId: 't4', weight: 100 }] }, { delayDays: 5, variants: [{ templateId: 't5', weight: 100 }] }] },
-    { id: 's2', name: 'SaaS ops leads', status: 'active', mailboxIds: ['mb3hel'], createdAt: '2026-11-02',
+    { id: 's2', name: 'SaaS ops leads', status: 'active', mailboxIds: ['mb3hel'], createdAt: '2026-11-02', campaignId: 'cp2', listIds: ['l2'],
       first: { variants: [{ templateId: 't2', weight: 100 }] },
       opened: [{ delayDays: 3, variants: [{ templateId: 't3', weight: 100 }] }],
       notOpened: [{ delayDays: 3, variants: [{ templateId: 't4', weight: 100 }] }] },
-    { id: 's3', name: 'Hospitality pilot', status: 'paused', mailboxIds: ['mb2ana'], createdAt: '2026-11-15',
+    { id: 's3', name: 'Hospitality pilot', status: 'paused', mailboxIds: ['mb2ana'], createdAt: '2026-11-15', campaignId: 'cp1', listIds: ['l2'],
       first: { variants: [{ templateId: 't1', weight: 100 }] }, opened: [], notOpened: [] },
   ];
 
+  config.campaigns = [
+    { id: 'cp1', name: 'Q4 consumer brands', createdAt: '2026-10-10' },
+    { id: 'cp2', name: 'SaaS outreach', createdAt: '2026-11-01' },
+  ];
+  config.lists = [
+    { id: 'l1', name: 'D2C founders', createdAt: '2026-10-12' },
+    { id: 'l2', name: 'SaaS ops', createdAt: '2026-11-02' },
+  ];
   const activity = emptyActivity();
   const now = Date.now();
   const tz = config.settings.timezone;
@@ -49,7 +57,7 @@ export function makeDemo() {
     const id = `c${i}`;
     config.contacts.push({ id, firstName: fn, lastName: ln, company: co, industry: ind,
       email: `${fn.toLowerCase()}.${ln.toLowerCase()}${i}@${co.toLowerCase().replace(/[^a-z]/g, '')}.${GEO[i % GEO.length][1]}`,
-      phone: `+${GEO[i % GEO.length][0]} 9${Math.floor(r() * 1e9).toString().padStart(9, '0')}`, createdAt: '2026-10-12', source: i < 160 ? 'd2c-founders.csv' : 'saas-ops.csv' });
+      phone: `+${GEO[i % GEO.length][0]} 9${Math.floor(r() * 1e9).toString().padStart(9, '0')}`, createdAt: '2026-10-12', source: i < 160 ? 'd2c-founders.csv' : 'saas-ops.csv', listIds: [i < 160 ? 'l1' : 'l2'] });
     if (i >= 225) continue; // a few not enrolled yet
     const seq = i < 150 ? config.sequences[0] : i < 215 ? config.sequences[1] : config.sequences[2];
     const mb = seq.mailboxIds[i % seq.mailboxIds.length];

@@ -5,6 +5,7 @@ import connectView from './views/connect.js';
 import overview from './views/overview.js';
 import contacts from './views/contacts.js';
 import sequences from './views/sequences.js';
+import campaigns from './views/campaigns.js';
 import templates from './views/templates.js';
 import mailboxes from './views/mailboxes.js';
 import replies from './views/replies.js';
@@ -12,6 +13,7 @@ import settings from './views/settings.js';
 
 const ROUTES = [
   { path: '', view: overview, label: 'Overview', icon: 'overview' },
+  { path: 'campaigns', view: campaigns, label: 'Campaigns', icon: 'folder' },
   { path: 'contacts', view: contacts, label: 'Contacts', icon: 'users' },
   { path: 'sequences', view: sequences, label: 'Sequences', icon: 'split' },
   { path: 'templates', view: templates, label: 'Templates', icon: 'file' },

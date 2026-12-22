@@ -81,12 +81,13 @@ async function main() {
     }
     const lookup = {
       byMessageId: (refs) => refs.map((r) => byMsgId.get(r)).find(Boolean),
-      byFrom: (addr, mailboxId) => config.enrollments.find((e) => e.mailboxId === mailboxId
-        && contacts.get(e.contactId)?.email === addr && (activity.progress[e.id]?.sent || 0) > 0)?.id,
+      // A contact can be in several sequences over time (lists are reused), so the newest one wins.
+      byFrom: (addr, mailboxId) => config.enrollments.filter((e) => e.mailboxId === mailboxId
+        && contacts.get(e.contactId)?.email === addr && (activity.progress[e.id]?.sent || 0) > 0).at(-1)?.id,
       byEmailInText: (text) => {
         const low = text.toLowerCase();
-        return config.enrollments.find((e) => e.mailboxId === mb.id && (activity.progress[e.id]?.sent || 0) > 0
-          && low.includes(contacts.get(e.contactId)?.email || '\u0000'))?.id;
+        return config.enrollments.filter((e) => e.mailboxId === mb.id && (activity.progress[e.id]?.sent || 0) > 0
+          && low.includes(contacts.get(e.contactId)?.email || '\u0000')).at(-1)?.id;
       },
     };
     try {

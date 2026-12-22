@@ -1,4 +1,7 @@
 import { html, icon, $, $$, fmt, pct, toast, confirmDialog } from '../ui.js';
+import { attachList, skipNote } from './contacts.js';
+import { newCampaign } from './campaigns.js';
+import { listContacts } from '../core/stats.js';
 import { state, update, newId } from '../store.js';
 import { sequenceStats, variantStats } from '../core/stats.js';
 import { flowChart, templatePalette, bindFlow } from './seq-flow.js';
@@ -8,7 +11,7 @@ const VIEW_KEY = 'outreach-desk:seq-view';
 const getView = () => { try { return localStorage.getItem(VIEW_KEY) || 'flow'; } catch { return 'flow'; } };
 const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* blocked */ } };
 
-function blankSequence() {
+export function blankSequence() {
   const t = state.config.templates.filter((x) => !x.hidden);
   return {
     id: newId(), name: 'New sequence', status: 'paused', mailboxIds: state.config.mailboxes.slice(0, 1).map((m) => m.id), createdAt: new Date().toISOString(),
@@ -24,11 +27,12 @@ function listView(root) {
     <div class="page-head"><div><h1>Sequences</h1><div class="sub">Each sequence sends a first email, then follows up differently for people who opened and people who didn’t</div></div>
       <div class="actions"><button class="btn primary" id="new">${icon('plus')}New sequence</button></div></div>
     ${config.sequences.length ? html`<section class="card"><div class="table-wrap"><table class="table">
-      <thead><tr><th>Name</th><th>Status</th><th>Mailboxes</th><th class="num">Steps</th><th class="num">Contacts</th><th class="num">In progress</th><th class="num">Opened</th><th class="num">Replied</th></tr></thead>
+      <thead><tr><th>Name</th><th>Campaign</th><th>Status</th><th>Mailboxes</th><th class="num">Steps</th><th class="num">Contacts</th><th class="num">In progress</th><th class="num">Opened</th><th class="num">Replied</th></tr></thead>
       <tbody>${config.sequences.map((s) => {
         const st = sequenceStats(s, config, activity);
         const boxes = s.mailboxIds.map((id) => config.mailboxes.find((m) => m.id === id)?.email).filter(Boolean);
-        return html`<tr class="link" data-id="${s.id}"><td>${s.name}</td>
+        const camp = (config.campaigns || []).find((c) => c.id === s.campaignId);
+        return html`<tr class="link" data-id="${s.id}"><td>${s.name}</td><td class="sec">${camp?.name || '—'}</td>
           <td><span class="tag"><span class="dot ${s.status === 'active' ? 'ok' : ''}"></span>${s.status === 'active' ? 'Active' : 'Paused'}</span></td>
           <td class="sec">${boxes.length ? (boxes.length > 1 ? `${boxes[0]} +${boxes.length - 1}` : boxes[0]) : 'None'}</td>
           <td class="num">${1 + Math.max(s.opened.length, s.notOpened.length)}</td><td class="num">${fmt(st.contacts)}</td><td class="num">${fmt(st.active)}</td>
@@ -99,13 +103,16 @@ function editor(root, seq, focusKey) {
   const { config, activity } = state;
   const st = sequenceStats(seq, config, activity);
   const view = getView();
+  const camps = config.campaigns || [];
+  const camp = camps.find((c) => c.id === seq.campaignId);
+  const lists = config.lists || [];
   const getStep = (key) => (key === 'first' ? seq.first : seq[key.split('.')[0]][Number(key.split('.')[1])]);
   const save = (fn, rerender = true) => { update(() => fn(), { silent: true }); if (rerender) editor(root, seq); };
 
   root.innerHTML = html`
     <div class="page-head">
-      <div style="flex:1;min-width:0"><a href="#/sequences" class="btn ghost sm" style="margin:0 0 8px -10px">${icon('left')}Sequences</a>
-        <input class="input" id="name" value="${seq.name}" aria-label="Sequence name" style="font-size:24px;height:44px;font-weight:500;border-color:transparent;padding:0 8px;margin-left:-8px;width:100%;max-width:560px;background:transparent"></div>
+      <div style="flex:1;min-width:0">${camp ? html`<a href="#/campaigns/${camp.id}" class="btn ghost sm" style="margin:0 0 8px -10px">${icon('left')}${camp.name}</a>` : html`<a href="#/sequences" class="btn ghost sm" style="margin:0 0 8px -10px">${icon('left')}Sequences</a>`}
+        <input class="input title-input" id="name" value="${seq.name}" aria-label="Sequence name"></div>
       <div class="actions">
         <div class="seg" role="group" aria-label="Status">
           <button data-status="active" aria-pressed="${seq.status === 'active'}">${icon('play')} Active</button>
@@ -128,6 +135,18 @@ function editor(root, seq, focusKey) {
       </div>`}
       <aside class="stack">
         ${view === 'flow' ? templatePalette() : ''}
+        <section class="card"><div class="card-head"><h2>Campaign</h2></div>
+          <div class="card-pad"><select class="input sm" id="camp" aria-label="Campaign">
+            <option value="">Not in a campaign</option>${camps.map((c) => html`<option value="${c.id}" ${c.id === seq.campaignId ? 'selected' : ''}>${c.name}</option>`)}<option value="__new">New campaign</option></select></div></section>
+        <section class="card"><div class="card-head"><h2>Contacts from lists</h2></div>
+          <div class="card-pad stack tight">
+            ${lists.length ? lists.map((l) => {
+              const elsewhere = config.sequences.filter((q) => q !== seq && (q.listIds || []).includes(l.id)).length;
+              return html`<label class="check"><input type="checkbox" data-list="${l.id}" ${(seq.listIds || []).includes(l.id) ? 'checked' : ''}>
+                <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${l.name}</span><span class="mono muted" style="margin-left:auto" title="${elsewhere ? `Also used in ${elsewhere} other ${elsewhere === 1 ? 'sequence' : 'sequences'}` : ''}">${fmt(listContacts(l.id, config).length)}${elsewhere ? ` · in ${elsewhere} more` : ''}</span></label>`;
+            }) : html`<p class="sec" style="margin:0">No lists yet. Lists are made when you upload a CSV</p><a class="btn sm" href="#/contacts">${icon('upload')}Upload contacts</a>`}
+            ${lists.length ? html`<p class="muted" style="margin:8px 0 0;font-size:12px">Ticking a list adds everyone in it, and people added to the list later join automatically. A list can be used in any number of sequences and campaigns; someone still mid-way through another sequence is skipped</p>` : ''}
+          </div></section>
         <section class="card"><div class="card-head"><h2>Send from</h2></div>
           <div class="card-pad stack tight">
             ${config.mailboxes.length ? config.mailboxes.map((m) => html`<label class="check"><input type="checkbox" data-mb="${m.id}" ${seq.mailboxIds.includes(m.id) ? 'checked' : ''}>
@@ -165,6 +184,26 @@ function editor(root, seq, focusKey) {
     update((cfg) => { cfg.sequences = cfg.sequences.filter((s) => s !== seq); cfg.enrollments.forEach((e) => { if (e.sequenceId === seq.id) e.status = 'removed'; }); }, { silent: true });
     location.hash = '#/sequences';
   });
+  $('#camp', root).addEventListener('change', async (e) => {
+    if (e.target.value === '__new') {
+      const c = await newCampaign();
+      if (c) save(() => { seq.campaignId = c.id; }); else editor(root, seq);
+      return;
+    }
+    save(() => { if (e.target.value) seq.campaignId = e.target.value; else delete seq.campaignId; });
+  });
+  $$('[data-list]', root).forEach((cb) => cb.addEventListener('change', () => {
+    const l = lists.find((x) => x.id === cb.dataset.list);
+    if (cb.checked) {
+      if (!seq.mailboxIds.length) { cb.checked = false; toast('Pick a mailbox under Send from first'); return; }
+      const r = attachList(seq, l.id);
+      toast(`${fmt(r.added)} from ${l.name} added${skipNote(r)}`);
+    } else {
+      update(() => { seq.listIds = (seq.listIds || []).filter((x) => x !== l.id); }, { silent: true });
+      toast(`${l.name} no longer feeds this sequence. People already added stay in it`);
+    }
+    editor(root, seq);
+  }));
   $$('[data-mb]', root).forEach((cb) => cb.addEventListener('change', () => save(() => {
     seq.mailboxIds = cb.checked ? [...seq.mailboxIds, cb.dataset.mb] : seq.mailboxIds.filter((x) => x !== cb.dataset.mb);
   }, false)));

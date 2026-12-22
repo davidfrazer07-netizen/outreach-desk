@@ -1,7 +1,7 @@
 // No-JavaScript, read-only snapshot of the dashboard, rebuilt by GitHub Actions.
 // The pages are public to anyone with the link, so contact emails are masked and
 // phone numbers, reply text and reply addresses are never written.
-import { series, totals, sequenceStats, templateStats, mailboxToday, contactIndex, withoutHidden } from '../app/assets/js/core/stats.js';
+import { series, totals, sequenceStats, campaignStats, campaignSequences, templateStats, mailboxToday, contactIndex, withoutHidden } from '../app/assets/js/core/stats.js';
 import { zoned } from '../app/assets/js/core/schedule.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -24,21 +24,21 @@ export function maskEmail(e) {
 }
 
 const STYLE = `
-:root{--bg:#fafafa;--card:#fff;--text:#171717;--text-2:#525252;--muted:#737373;--line:rgba(23,23,23,.08);--accent:#9a5410;--c-sent:#d4d4d8}
-@media(prefers-color-scheme:dark){:root{--bg:#141415;--card:#19191b;--text:#ededed;--text-2:#a1a1a6;--muted:#85858b;--line:rgba(237,237,237,.08);--accent:#e3a04f;--c-sent:#3a3a3e}}
-*{box-sizing:border-box}body{font:14px/20px system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);margin:0}
+:root{--bg:#fff;--card:#fff;--text:#0e0e0e;--text-2:#4a4a4a;--muted:#6b6b6b;--line:#e3e3e3;--accent:#e4002b;--c-sent:#d9d9d9}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--card:#141414;--text:#f3f3f3;--text-2:#c4c4c4;--muted:#a3a3a3;--line:#2c2c2c;--accent:#ff1f4b;--c-sent:#3a3a3a}}
+*{box-sizing:border-box}body{font:14px/20px Archivo,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);margin:0}
 header{border-bottom:1px solid var(--line)}
 .bar{max-width:1100px;margin:0 auto;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap}
-h1{font-size:16px;font-weight:600;margin:0}.sub{font-size:12px;color:var(--muted)}
+h1{font-size:18px;font-weight:800;font-stretch:112%;letter-spacing:-.02em;margin:0}.sub{font-size:12px;color:var(--muted)}
 nav{display:flex;flex-wrap:wrap;gap:4px 16px}nav a{color:var(--text-2);text-decoration:none}nav a:hover{color:var(--text);text-decoration:underline}
 main{max-width:1100px;margin:0 auto;padding:24px 16px 48px}
-section{margin-bottom:32px}h2{font-size:15px;font-weight:500;margin:0 0 12px}h3{font-size:14px;font-weight:500;margin:24px 0 8px;color:var(--text-2)}
+section{margin-bottom:32px}h2{font-size:16px;font-weight:800;font-stretch:112%;letter-spacing:-.02em;margin:0 0 12px}h3{font-size:14px;font-weight:500;margin:24px 0 8px;color:var(--text-2)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:0;padding:16px}
 .label{font-size:12px;color:var(--muted)}.value{font-size:28px;line-height:36px;font-weight:500;font-variant-numeric:tabular-nums}
 .chart svg{display:block;width:100%;height:auto}.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:8px}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
-.table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:0}
 table{width:100%;border-collapse:collapse}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 th{font-weight:500;color:var(--muted);font-size:12px}tr:last-child td{border-bottom:0}
 .num{text-align:right;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}
@@ -93,6 +93,11 @@ function renderIndex(config, activity, now, updated) {
     return `<li>${esc(first)} <span class="muted">· ${esc(seqName.get(seqOf.get(r.enrollmentId)) || 'Deleted sequence')} · ${esc(fmtRel(r.date, now))}</span></li>`;
   }).join('');
 
+  const campRows = [...(config.campaigns || []), ...(campaignSequences(null, config).length ? [null] : [])].map((c) => {
+    const st = campaignStats(c, config, activity);
+    return `<tr><td>${c ? esc(c.name) : '<span class="muted">Not in a campaign</span>'}${c?.hideOnOverview ? ' <span class="muted">· hidden on Overview</span>' : ''}</td><td class="num">${num(st.sequences)}</td>
+      <td class="num">${num(st.contacts)}</td><td class="num">${num(st.sent)}</td><td class="num">${pct(st.opened, st.reached)}</td><td class="num">${pct(st.replied, st.reached)}</td></tr>`;
+  }).join('');
   const seqRows = config.sequences.map((s) => {
     const st = sequenceStats(s, config, activity);
     return `<tr><td>${esc(s.name)}${s.hideOnOverview ? ' <span class="muted">· hidden on Overview</span>' : ''}</td><td>${esc(cap(s.status))}</td>
@@ -111,6 +116,7 @@ function renderIndex(config, activity, now, updated) {
 <div class="cards">${card('Sent', num(t.sent))}${card('Open rate', pct(t.opened, t.sent))}${card('Reply rate', pct(t.replied, t.sent))}${card('Bounced', num(t.bounced))}</div>
 <div class="card chart">${chart(rows)}<div class="legend"><span><i style="background:var(--c-sent)"></i>Sent</span><span><i style="background:var(--accent)"></i>Replied</span></div></div></section>
 <section id="replies"><h2>Recent replies</h2>${replies ? `<div class="table-wrap"><ul class="replies">${replies}</ul></div>` : '<p class="muted">No replies yet</p>'}</section>
+<section id="campaigns"><h2>Campaigns</h2>${table('<th>Name</th><th class="num">Sequences</th><th class="num">Contacts</th><th class="num">Sent</th><th class="num">Open rate</th><th class="num">Reply rate</th>', campRows, 'No campaigns yet')}</section>
 <section id="sequences"><h2>Sequences</h2>${table('<th>Name</th><th>Status</th><th class="num">Contacts</th><th class="num">Sent</th><th class="num">Open rate</th><th class="num">Reply rate</th>', seqRows, 'No sequences yet')}</section>
 <section id="templates"><h2>Templates</h2>${table('<th>Name</th><th class="num">Sent</th><th class="num">Open rate</th><th class="num">Reply rate</th>', tplRows, 'No templates yet')}</section>
 <section id="mailboxes"><h2>Mailboxes</h2>${table('<th>Sender</th><th class="num">Sent today</th>', mbRows, 'No mailboxes yet')}</section>`, 'Overview');

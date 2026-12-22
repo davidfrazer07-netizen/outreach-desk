@@ -1,6 +1,7 @@
 import { html, icon, $, fmt, pct, ago, fullName } from '../ui.js';
 import { state, update } from '../store.js';
-import { series, totals, previousTotals, sequenceStats, mailboxToday, withoutHidden } from '../core/stats.js';
+import { series, totals, previousTotals, campaignStats, campaignSequences, mailboxToday, withoutHidden } from '../core/stats.js';
+import { campaignStatus } from './campaigns.js';
 import { zoned } from '../core/schedule.js';
 import { COUNTRIES, homeCountry, reachByCountry } from '../core/geo.js';
 import { mountGlobe } from './globe.js';
@@ -26,7 +27,7 @@ function reachCard(reach, home) {
 }
 
 let range = 14;
-let showHidden = false; // reveal sequences hidden from the Overview, to unhide them
+let showHidden = false; // reveal campaigns hidden from the Overview, to unhide them
 
 function delta(cur, prev, unit = '', label = 'vs previous period') {
   if (!prev) return html`<span>No earlier data to compare</span>`;
@@ -95,8 +96,8 @@ function feedItem(ev, cfg) {
 export default {
   rerenderOn: ['activity', 'config'],
   render(root) {
-    // Everything on this page leaves out sequences hidden from the Overview, except the
-    // Sequences card (which lists them so they can be unhidden) and each mailbox's real usage.
+    // Everything on this page leaves out hidden campaigns and sequences, except the Campaigns
+    // card (which lists them so they can be unhidden) and each mailbox's real usage.
     const all = state;
     const { config, activity } = withoutHidden(all.config, all.activity);
     const tz = config.settings.timezone || 'UTC';
@@ -115,9 +116,11 @@ export default {
     const home = homeCountry(tz);
     const reach = reachByCountry(config, activity, home);
 
-    const hiddenCount = all.config.sequences.filter((x) => x.hideOnOverview).length;
+    const camps = all.config.campaigns || [];
+    const hiddenCount = camps.filter((x) => x.hideOnOverview).length;
     if (!hiddenCount) showHidden = false;
-    const shownSeqs = all.config.sequences.filter((x) => showHidden || !x.hideOnOverview);
+    const shownCamps = camps.filter((x) => showHidden || !x.hideOnOverview);
+    const loose = campaignSequences(null, all.config).filter((x) => showHidden || !x.hideOnOverview);
     root.innerHTML = html`
       <div class="page-head">
         <div><h1>${monthTitle}</h1><div class="sub">Last ${range} days, ${tz.replace('_', ' ')} time</div></div>
@@ -159,21 +162,21 @@ export default {
       ${reachCard(reach, home)}
       <div class="duo">
         <section class="card">
-          <div class="card-head"><h2>Sequences</h2>
+          <div class="card-head"><h2>Campaigns</h2>
             ${hiddenCount ? html`<button class="btn ghost sm muted" data-show-hidden aria-pressed="${showHidden}">${showHidden ? 'Done' : `${hiddenCount} hidden`}</button>` : ''}
-            <a class="right btn ghost sm" href="#/sequences">All sequences</a></div>
-          ${shownSeqs.length ? html`<div class="table-wrap"><table class="table">
-            <thead><tr><th>Name</th><th>Status</th><th class="num">Contacts</th><th class="num">Sent</th><th class="num">Opened</th><th class="num">Replied</th><th class="hide-col"><span class="sr">Show on Overview</span></th></tr></thead>
-            <tbody>${shownSeqs.map((s) => {
-              const st = sequenceStats(s, all.config, all.activity);
-              return html`<tr class="link ${s.hideOnOverview ? 'is-hidden' : ''}" data-href="#/sequences/${s.id}"><td>${s.name}</td>
-                <td><span class="tag"><span class="dot ${s.status === 'active' ? 'ok' : ''}"></span>${s.status === 'active' ? 'Active' : s.status === 'paused' ? 'Paused' : 'Draft'}</span></td>
+            <a class="right btn ghost sm" href="#/campaigns">All campaigns</a></div>
+          ${shownCamps.length || loose.length ? html`<div class="table-wrap"><table class="table">
+            <thead><tr><th>Name</th><th>Status</th><th class="num">Sequences</th><th class="num">Contacts</th><th class="num">Sent</th><th class="num">Opened</th><th class="num">Replied</th><th class="hide-col"><span class="sr">Show on Overview</span></th></tr></thead>
+            <tbody>${[...shownCamps, ...(loose.length ? [null] : [])].map((c) => {
+              const st = campaignStats(c, all.config, all.activity);
+              return html`<tr class="link ${c?.hideOnOverview ? 'is-hidden' : ''}" data-href="${c ? `#/campaigns/${c.id}` : '#/sequences'}"><td>${c ? c.name : html`<span class="sec">Not in a campaign</span>`}</td>
+                <td>${campaignStatus(st)}</td><td class="num">${fmt(st.sequences)}</td>
                 <td class="num">${fmt(st.contacts)}</td><td class="num">${fmt(st.sent)}</td>
                 <td class="num">${pct(st.opened, st.reached)}</td><td class="num">${pct(st.replied, st.reached)}</td>
-                <td class="hide-col"><button class="btn ghost icon sm" data-hide-seq="${s.id}" title="${s.hideOnOverview ? 'Show on Overview' : 'Hide from Overview'}" aria-label="${s.hideOnOverview ? 'Show' : 'Hide'} ${s.name} on Overview">${icon(s.hideOnOverview ? 'eye' : 'eyeOff')}</button></td></tr>`;
+                <td class="hide-col">${c ? html`<button class="btn ghost icon sm" data-hide-camp="${c.id}" title="${c.hideOnOverview ? 'Show on Overview' : 'Hide from Overview'}" aria-label="${c.hideOnOverview ? 'Show' : 'Hide'} ${c.name} on Overview">${icon(c.hideOnOverview ? 'eye' : 'eyeOff')}</button>` : ''}</td></tr>`;
             })}</tbody></table></div>`
-          : config.sequences.length ? html`<div class="empty"><p>All sequences are hidden from the Overview</p><button class="btn sm" data-show-hidden>Show hidden</button></div>`
-          : html`<div class="empty"><p>No sequences yet</p><a class="btn sm" href="#/sequences">${icon('plus')}New sequence</a></div>`}
+          : camps.length ? html`<div class="empty"><p>All campaigns are hidden from the Overview</p><button class="btn sm" data-show-hidden>Show hidden</button></div>`
+          : html`<div class="empty"><p>No campaigns yet</p><a class="btn sm" href="#/campaigns">${icon('plus')}New campaign</a></div>`}
         </section>
         <section class="card">
           <div class="card-head"><h2>Recent activity</h2></div>
@@ -184,8 +187,8 @@ export default {
     root.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => { range = Number(b.dataset.range); this.render(root); }));
     root.querySelectorAll('tr[data-href]').forEach((tr) => tr.addEventListener('click', (e) => { if (!e.target.closest('button')) location.hash = tr.dataset.href; }));
     root.querySelectorAll('[data-show-hidden]').forEach((b) => b.addEventListener('click', () => { showHidden = !showHidden; this.render(root); }));
-    root.querySelectorAll('[data-hide-seq]').forEach((b) => b.addEventListener('click', () => {
-      update((cfg) => { const q = cfg.sequences.find((x) => x.id === b.dataset.hideSeq); if (q) q.hideOnOverview = !q.hideOnOverview; });
+    root.querySelectorAll('[data-hide-camp]').forEach((b) => b.addEventListener('click', () => {
+      update((cfg) => { const q = cfg.campaigns.find((x) => x.id === b.dataset.hideCamp); if (q) q.hideOnOverview = !q.hideOnOverview; });
     }));
 
     const holder = $('#chart', root);

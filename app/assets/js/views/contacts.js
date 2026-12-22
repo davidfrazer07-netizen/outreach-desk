@@ -59,22 +59,58 @@ function filtered(index) {
   });
 }
 
-/** Enroll contacts in a sequence, spreading them across its mailboxes. Returns counts. */
+/**
+ * Enroll contacts in a sequence, spreading them across its mailboxes. Skipped: anyone already
+ * in this sequence, still mid-way through another one, who replied before, or who unsubscribed
+ * or bounced. A contact who finished another sequence can join a new one, so lists can be reused.
+ */
 export function enroll(contactIds, seq) {
-  const active = new Set(state.config.enrollments.filter((e) => e.status === 'active' || e.status === 'paused').map((e) => e.contactId));
-  const byId = new Map(state.config.contacts.map((c) => [c.id, c]));
-  let added = 0; let skipped = 0;
+  const { config, activity } = state;
+  const busy = new Set();
+  const replied = new Set();
+  const here = new Set();
+  for (const e of config.enrollments) {
+    if (e.status === 'removed') continue;
+    const p = activity.progress[e.id];
+    if (p?.replied) replied.add(e.contactId);
+    if (e.sequenceId === seq.id) here.add(e.contactId);
+    else if ((e.status === 'active' || e.status === 'paused') && !p?.done) busy.add(e.contactId);
+  }
+  const byId = new Map(config.contacts.map((c) => [c.id, c]));
+  const r = { added: 0, skipped: 0, inOther: 0 };
   const boxes = seq.mailboxIds.length ? seq.mailboxIds : [];
+  if (!boxes.length) return { ...r, skipped: contactIds.length };
   update((cfg) => {
     let rr = cfg.enrollments.filter((e) => e.sequenceId === seq.id).length;
-    for (const id of contactIds) {
+    for (const id of new Set(contactIds)) {
       const c = byId.get(id);
-      if (!c || active.has(id) || state.activity.suppressed[c.email] || !boxes.length) { skipped++; continue; }
+      if (!c || here.has(id) || replied.has(id) || activity.suppressed[c.email]) { r.skipped++; continue; }
+      if (busy.has(id)) { r.skipped++; r.inOther++; continue; }
       cfg.enrollments.push({ id: newId(), contactId: id, sequenceId: seq.id, mailboxId: boxes[rr++ % boxes.length], status: 'active', createdAt: new Date().toISOString() });
-      added++;
+      here.add(id);
+      r.added++;
     }
   });
-  return { added, skipped };
+  return r;
+}
+
+/** Short note on what enroll() skipped. */
+export const skipNote = (r) => (r.skipped ? `, ${fmt(r.skipped)} skipped${r.inOther ? ` (${fmt(r.inOther)} still in another sequence)` : ''}` : '');
+
+/** Use a list in a sequence: everyone in it now is added, and anyone added to it later joins too. */
+export function attachList(seq, listId) {
+  update(() => { seq.listIds = [...new Set([...(seq.listIds || []), listId])]; }, { silent: true });
+  return enroll(state.config.contacts.filter((c) => (c.listIds || []).includes(listId)).map((c) => c.id), seq);
+}
+
+/** New people in these lists join every sequence that uses the list. */
+function syncLists(listIds, contactIds) {
+  if (!listIds.length || !contactIds.length) return;
+  for (const seq of state.config.sequences) {
+    if (!(seq.listIds || []).some((id) => listIds.includes(id)) || !seq.mailboxIds.length) continue;
+    const r = enroll(contactIds, seq);
+    if (r.added) toast(`${fmt(r.added)} also added to ${seq.name}, which uses this list`);
+  }
 }
 
 async function chooseSequence(ids) {
@@ -84,15 +120,15 @@ async function chooseSequence(ids) {
     submit: 'Add to sequence',
     body: html`<div class="stack">
       <label class="field"><span>Sequence</span><select class="input" name="seq">${state.config.sequences.map((s) => html`<option value="${s.id}">${s.name}${s.status !== 'active' ? ` (${s.status})` : ''}</option>`)}</select></label>
-      <p class="sec" style="margin:0">Contacts already in a sequence, or who unsubscribed or bounced, are skipped. Each contact is assigned one of the sequence’s mailboxes in turn, and every step goes out from that mailbox.</p></div>`.s,
+      <p class="sec" style="margin:0">Contacts still in another sequence, who replied before, or who unsubscribed or bounced, are skipped. Each contact is assigned one of the sequence’s mailboxes in turn, and every step goes out from that mailbox.</p></div>`.s,
     onSubmit: (f) => f.seq.value,
   });
   if (!res) return;
   const seq = state.config.sequences.find((s) => s.id === res);
   if (!seq.mailboxIds.length) { toast('Pick at least one mailbox for this sequence first'); location.hash = `#/sequences/${seq.id}`; return; }
-  const { added, skipped } = enroll(ids, seq);
+  const r = enroll(ids, seq);
   ui.selected.clear();
-  toast(`${fmt(added)} added to ${seq.name}${skipped ? `, ${fmt(skipped)} skipped` : ''}`);
+  toast(`${fmt(r.added)} added to ${seq.name}${skipNote(r)}`);
 }
 
 async function importFile(file) {
@@ -142,9 +178,10 @@ async function importFile(file) {
   });
   const ln = state.config.lists?.find((l) => l.id === listId)?.name;
   toast(`${fmt(added.length)} contacts imported${ln ? ` to ${ln}` : ''}`);
+  if (listId) syncLists([listId], [...added, ...known].map((c) => c.id));
   if (res.seq) {
     const seq = seqs.find((s) => s.id === res.seq);
-    if (seq.mailboxIds.length) { const r = enroll(added.map((c) => c.id), seq); toast(`${fmt(r.added)} added to ${seq.name}`); }
+    if (seq.mailboxIds.length) { const r = enroll(added.map((c) => c.id), seq); toast(`${fmt(r.added)} added to ${seq.name}${skipNote(r)}`); }
     else toast('That sequence has no mailbox yet, so contacts were not added');
   }
 }
@@ -163,16 +200,18 @@ async function chooseList(ids) {
   let id = '';
   update((cfg) => { id = addToList(cfg, ids, res.list, res.listName); });
   toast(`Added to ${state.config.lists.find((l) => l.id === id)?.name}`);
+  syncLists([id], ids);
 }
 
 async function manageList(id) {
   const l = state.config.lists.find((x) => x.id === id);
   if (!l) return;
   const n = state.config.contacts.filter((c) => (c.listIds || []).includes(id)).length;
+  const usedBy = state.config.sequences.filter((q) => (q.listIds || []).includes(id)).map((q) => q.name).join(', ');
   const res = await dialog({
     title: 'Edit list', submit: 'Save',
     body: html`<div class="stack"><label class="field"><span>Name</span><input class="input" name="name" maxlength="60" value="${l.name}"></label>
-      <p class="sec" style="margin:0">${fmt(n)} contacts. Deleting the list keeps the contacts and their sequences.</p>
+      <p class="sec" style="margin:0">${fmt(n)} contacts. ${usedBy ? `Used in ${usedBy}. ` : ''}Deleting the list keeps the contacts and their sequences.</p>
       <button type="button" class="btn danger sm" data-del-list style="align-self:flex-start">${icon('trash')}Delete list</button></div>`.s,
     onSubmit: (f) => (f.dataset.del ? { del: true } : { name: f.name.value.trim() || l.name }),
   });
@@ -180,6 +219,7 @@ async function manageList(id) {
   update((cfg) => {
     if (res.del) {
       cfg.lists = cfg.lists.filter((x) => x.id !== id);
+      for (const q of cfg.sequences) if (q.listIds?.includes(id)) q.listIds = q.listIds.filter((x) => x !== id);
       for (const c of cfg.contacts) if (c.listIds?.includes(id)) c.listIds = c.listIds.filter((x) => x !== id);
     } else cfg.lists.find((x) => x.id === id).name = res.name;
   });
