@@ -425,3 +425,9 @@ body { font-size: 14px; }
 .list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .list-row:last-child { border-bottom: 0; }
 .list-row > span:first-child { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
+.tpl-search { position: relative; padding: 12px 12px 4px; }
+.tpl-search svg.i { position: absolute; left: 22px; top: 50%; margin-top: 4px; transform: translateY(-50%); color: var(--muted); }
+.tpl-search .input { width: 100%; padding-left: 32px; height: 32px; }
+.tpl-group { display: flex; flex-direction: column; gap: 0; padding: 14px 12px 4px; border-top: 1px solid var(--line); margin-top: 6px; font-size: 12px; line-height: 16px; }
+.tpl-group:first-child { border-top: 0; margin-top: 0; padding-top: 6px; }
+.tpl-group > span:first-child { font-weight: 800; font-stretch: 112%; letter-spacing: -0.01em; color: var(--text); text-transform: none; }

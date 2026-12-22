@@ -6,6 +6,7 @@ import { aiWrite, aiEdit } from './template-ai.js';
 
 let previewContact = 0;
 let showHidden = false; // list hidden templates too, to unhide them
+let query = ''; // search box on the template list
 let previewMailbox = ''; // mailbox id the preview sends from; the first mailbox until one is picked
 const previewBox = () => state.config.mailboxes.find((m) => m.id === previewMailbox) || state.config.mailboxes[0];
 const ACCEPT = '.pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp,.mp4,video/mp4,.mov,video/quicktime,.webm,video/webm';
@@ -44,7 +45,27 @@ export default {
     const tpl = config.templates.find((t) => t.id === param) || (!param && (config.templates.find((t) => !t.hidden) || config.templates[0])) || null;
     const hiddenCount = config.templates.filter((t) => t.hidden).length;
     if (!hiddenCount) showHidden = false;
-    const listed = config.templates.filter((t) => showHidden || !t.hidden || t === tpl);
+    const q = query.trim().toLowerCase();
+    const listed = config.templates.filter((t) => (showHidden || !t.hidden || t === tpl) && (!q || `${t.name} ${t.subject}`.toLowerCase().includes(q)));
+    // Group by where each template is used: campaign, then sequence. Unused ones go last.
+    const camps = config.campaigns || [];
+    const order = [...camps.flatMap((c) => config.sequences.filter((x) => x.campaignId === c.id).map((x) => [x, c])),
+      ...config.sequences.filter((x) => !camps.some((c) => c.id === x.campaignId)).map((x) => [x, null])];
+    const seen = new Set();
+    const groups = [];
+    for (const [seq, camp] of order) {
+      const ids = new Set([seq.first, ...seq.opened, ...seq.notOpened].flatMap((st) => st.variants.map((v) => v.templateId)));
+      const items = listed.filter((t) => ids.has(t.id) && !seen.has(t.id));
+      items.forEach((t) => seen.add(t.id));
+      if (items.length) groups.push({ title: seq.name, sub: camp?.name || '', items });
+    }
+    const rest = listed.filter((t) => !seen.has(t.id));
+    if (rest.length) groups.push({ title: 'Not in a sequence', sub: '', items: rest });
+    const pickBtn = (t) => {
+      const s = templateStats(activity, t.id);
+      return html`<button data-id="${t.id}" aria-current="${t.id === tpl?.id}" class="${t.hidden ? 'is-hidden' : ''}"><span class="t">${t.name}${t.hidden ? html` <span class="muted">· Hidden</span>` : ''}</span>
+        <span class="m">${s.sent ? `${fmt(s.sent)} sent · ${pct(s.opened, s.sent)} open · ${pct(s.replied, s.sent)} reply` : 'Not sent yet'}</span></button>`;
+    };
 
     root.innerHTML = html`
       <div class="page-head"><div><h1>Templates</h1><div class="sub">Write once, reuse across sequences. Put two templates on one step to A/B test them</div></div>
@@ -52,11 +73,9 @@ export default {
       ${config.templates.length === 0 ? html`<div class="card empty"><h3>No templates yet</h3><p>Use merge tags like {{first_name}} and {{company}}. Add a fallback with a pipe: {{first_name|there}}</p>
         <button class="btn primary" id="new2">${icon('plus')}New template</button></div>` : html`
       <div class="split">
-        <section class="card"><div class="list-pick">${listed.map((t) => {
-          const s = templateStats(activity, t.id);
-          return html`<button data-id="${t.id}" aria-current="${t.id === tpl?.id}" class="${t.hidden ? 'is-hidden' : ''}"><span class="t">${t.name}${t.hidden ? html` <span class="muted">· Hidden</span>` : ''}</span>
-            <span class="m">${s.sent ? `${fmt(s.sent)} sent · ${pct(s.opened, s.sent)} open · ${pct(s.replied, s.sent)} reply` : 'Not sent yet'}</span></button>`;
-        })}
+        <section class="card"><div class="tpl-search">${icon('search')}<input class="input sm" id="tq" placeholder="Search templates" value="${query}" aria-label="Search templates"></div>
+          <div class="list-pick">${groups.map((g) => html`<div class="tpl-group"><span>${g.title}</span>${g.sub ? html`<span class="muted">${g.sub}</span>` : ''}</div>${g.items.map(pickBtn)}`)}
+          ${!listed.length ? html`<p class="muted" style="padding:8px 12px;margin:0">No templates match</p>` : ''}
           ${hiddenCount ? html`<button class="btn ghost sm muted show-hidden" id="show-hidden" aria-pressed="${showHidden}">${icon(showHidden ? 'eyeOff' : 'eye')}${showHidden ? 'Hide hidden templates' : `${hiddenCount} hidden`}</button>` : ''}</div></section>
         ${tpl ? html`<section class="card">
           <div class="card-head"><input class="input" id="tname" value="${tpl.name}" aria-label="Template name" style="font-weight:500;border-color:transparent;padding:0 8px;margin-left:-8px;flex:1;background:transparent">
@@ -91,6 +110,11 @@ export default {
     };
     $('#new', root)?.addEventListener('click', () => create());
     $('#new2', root)?.addEventListener('click', () => create());
+    let qTimer;
+    $('#tq', root)?.addEventListener('input', (e) => {
+      clearTimeout(qTimer);
+      qTimer = setTimeout(() => { query = e.target.value; this.render(root, { param: tpl?.id }); const f = $('#tq', root); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 200);
+    });
     $('#show-hidden', root)?.addEventListener('click', () => { showHidden = !showHidden; this.render(root, { param: tpl?.id }); });
     $$('[data-id]', root).forEach((b) => b.addEventListener('click', () => { location.hash = `#/templates/${b.dataset.id}`; }));
     if (!tpl) return;
