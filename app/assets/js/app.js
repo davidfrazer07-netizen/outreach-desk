@@ -10,6 +10,7 @@ import templates from './views/templates.js';
 import mailboxes from './views/mailboxes.js';
 import replies from './views/replies.js';
 import settings from './views/settings.js';
+import contact from './views/contact.js';
 
 const ROUTES = [
   { path: '', view: overview, label: 'Overview', icon: 'overview' },
@@ -20,6 +21,7 @@ const ROUTES = [
   { path: 'mailboxes', view: mailboxes, label: 'Mailboxes', icon: 'mail' },
   { path: 'replies', view: replies, label: 'Replies', icon: 'reply' },
   { path: 'settings', view: settings, label: 'Settings', icon: 'sliders', group: 'end' },
+  { path: 'contact', view: contact, label: 'Contact', icon: 'users', hidden: true },
 ];
 
 const app = document.getElementById('app');
@@ -41,9 +43,9 @@ function shell() {
     <div class="shell">
       <aside class="side" id="side">
         ${brand()}
-        <nav class="nav" aria-label="Main">${ROUTES.filter((r) => !r.group).map(link)}</nav>
+        <nav class="nav" aria-label="Main">${ROUTES.filter((r) => !r.group && !r.hidden).map(link)}</nav>
         <div class="nav-label">Workspace</div>
-        <nav class="nav" aria-label="Workspace" style="margin-top:0">${ROUTES.filter((r) => r.group).map(link)}</nav>
+        <nav class="nav" aria-label="Workspace" style="margin-top:0">${ROUTES.filter((r) => r.group && !r.hidden).map(link)}</nav>
         <div class="side-foot" id="side-foot"></div>
       </aside>
       <div class="main">

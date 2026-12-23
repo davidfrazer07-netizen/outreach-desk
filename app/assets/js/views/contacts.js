@@ -227,7 +227,7 @@ async function manageList(id) {
 }
 
 /** Fix a contact's details. Changes apply from the next email the engine sends. */
-async function editContact(id) {
+export async function editContact(id) {
   const contact = state.config.contacts.find((c) => c.id === id);
   if (!contact) return;
   const flagged = state.activity.suppressed?.[contact.email];
@@ -316,8 +316,8 @@ export default {
           <tbody>${rows.map((c) => {
             const st = index.get(c.id);
             const sup = state.activity.suppressed[c.email];
-            return html`<tr><td><input type="checkbox" data-id="${c.id}" ${sel.has(c.id) ? 'checked' : ''} aria-label="Select ${fullName(c)}"></td>
-              <td><button class="linkish" data-edit="${c.id}">${fullName(c) || c.email}</button></td><td class="sec">${c.company}</td><td class="sec">${c.email}</td><td class="sec">${listsOf(c).join(', ') || '—'}</td><td class="sec">${c.industry}</td>
+            return html`<tr class="link" data-contact="${c.id}"><td><input type="checkbox" data-id="${c.id}" ${sel.has(c.id) ? 'checked' : ''} aria-label="Select ${fullName(c)}"></td>
+              <td><a class="linkish" href="#/contact/${c.id}">${fullName(c) || c.email}</a></td><td class="sec">${c.company}</td><td class="sec">${c.email}</td><td class="sec">${listsOf(c).join(', ') || '—'}</td><td class="sec">${c.industry}</td>
               <td class="sec num">${c.phone}</td><td class="sec">${st?.sequence || '—'}</td>
               <td>${st ? html`<span class="tag"><span class="dot ${({ err: 'err', ok: 'ok', accent: 'acc' })[st.status.tone] || ''}"></span>${st.status.label}</span>`
                 : sup ? html`<span class="tag"><span class="dot err"></span>${sup === 'bounced' ? 'Bounced' : 'Unsubscribed'}</span>` : html`<span class="muted">Not in a sequence</span>`}</td>
@@ -353,6 +353,7 @@ export default {
     $('#sel-all', root)?.addEventListener('click', () => { list.forEach((c) => sel.add(c.id)); rerender(); });
     $('#page-all', root)?.addEventListener('change', (e) => { rows.forEach((c) => (e.target.checked ? sel.add(c.id) : sel.delete(c.id))); rerender(); });
     $$('input[data-id]', root).forEach((cb) => cb.addEventListener('change', () => { cb.checked ? sel.add(cb.dataset.id) : sel.delete(cb.dataset.id); rerender(); }));
+    $$('tr[data-contact]', root).forEach((tr) => tr.addEventListener('click', (e) => { if (!e.target.closest('input, button, a, label')) location.hash = `#/contact/${tr.dataset.contact}`; }));
     $$('[data-edit]', root).forEach((b) => b.addEventListener('click', () => editContact(b.dataset.edit)));
     $('#add-seq', root)?.addEventListener('click', () => chooseSequence([...sel]));
     $('#pause-sel', root)?.addEventListener('click', () => {

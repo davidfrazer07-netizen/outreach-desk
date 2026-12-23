@@ -90,7 +90,8 @@ function feedItem(ev, cfg) {
   const c = cfg.contacts.find((x) => x.id === e?.contactId);
   const verbs = { sent: ['send', 'Emailed'], opened: ['eye', 'Opened by'], replied: ['reply', 'Reply from'], bounced: ['alert', 'Bounced'], unsubscribed: ['ban', 'Unsubscribed'] };
   const [ic, verb] = verbs[ev.type] || ['mail', ev.type];
-  return html`<li class="${ev.type}">${icon(ic)}<span>${verb} <span class="sec">${fullName(c)}</span>${c?.company ? html`<span class="muted"> · ${c.company}</span>` : ''}</span><span class="when">${ago(ev.t)}</span></li>`;
+  const inner = html`${icon(ic)}<span>${verb} <span class="sec">${fullName(c)}</span>${c?.company ? html`<span class="muted"> · ${c.company}</span>` : ''}</span><span class="when">${ago(ev.t)}</span>`;
+  return c ? html`<li class="${ev.type}"><a href="#/contact/${c.id}" title="See ${fullName(c)}’s journey">${inner}</a></li>` : html`<li class="${ev.type}">${inner}</li>`;
 }
 
 export default {
